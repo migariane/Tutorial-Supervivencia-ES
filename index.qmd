@@ -95,6 +95,15 @@ La validez de los métodos de este tutorial (Kaplan-Meier, log-rank, Cox) descan
 #| message: false
 #| warning: false
 
+# Fuerza un locale UTF-8: sin esto, bajo locale "C" (frecuente en CI/Docker),
+# R marca las cadenas acentuadas como de codificación "unknown" y el
+# dispositivo pdf() por defecto las dibuja como literales "<U+00F3>" en
+# títulos de gráficos base, captions de tablas y salida de consola.
+for (loc in c("en_US.UTF-8", "en_US.utf8", "C.UTF-8")) {
+  if (suppressWarnings(tryCatch({Sys.setlocale("LC_ALL", loc); TRUE},
+                                  error = function(e) FALSE))) break
+}
+
 # Paquetes necesarios
 library(survival)      # Análisis de supervivencia
 library(survminer)     # Visualización
