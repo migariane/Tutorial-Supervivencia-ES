@@ -3,6 +3,9 @@
 /_site/
 /_book/
 /.cache/
+/index_cache/
+/index_files/
+/site_libs/
 
 # R
 .Rproj.user/
@@ -35,3 +38,7 @@ figuras/tmp/
 output/
 
 **/*.quarto_ipynb
+
+# Archivos privados / notas internas de sesión
+.tmp-pages-retry.txt
+MEMORY.md

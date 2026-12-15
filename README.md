@@ -61,13 +61,19 @@ quarto preview
 ```
 Tutorial-Supervivencia-ES/
 ├── index.qmd                 # Documento principal del tutorial
-├── _quarto.yml              # Configuración de Quarto
-├── references.bib           # Referencias bibliográficas
-├── datos/                   # Datasets de ejemplo
-├── figuras/                 # Figuras generadas
-├── LICENSE                  # Licencia MIT
-└── README.md               # Este archivo
+├── _quarto.yml               # Configuración de Quarto (HTML + PDF)
+├── references.bib            # Referencias bibliográficas
+├── vancouver.csl             # Estilo de citación
+├── styles.css                # Estilos del sitio
+├── images/                   # Logo UGR y otros recursos gráficos
+├── _freeze/                  # Resultados de ejecución congelados (execute: freeze: auto)
+├── .github/workflows/        # Despliegue automático a GitHub Pages
+├── LICENSE                   # Licencia MIT
+└── README.md                 # Este archivo
 ```
+
+Los artefactos de renderizado (`_site/`, `index_cache/`, `index_files/`, `.quarto/`) se generan
+localmente y no se versionan; `.gitignore` los excluye.
 
 ## Autoría
 
@@ -96,15 +102,23 @@ Las contribuciones son bienvenidas. Por favor:
 
 Si utilizas este material en tu investigación o docencia, por favor cita:
 
+> Luque-Fernández, M. A. (2026). *Tutorial de Análisis de Supervivencia en R*. Zenodo. https://doi.org/10.5281/zenodo.23218107
+
+En formato BibTeX:
+
 ```bibtex
 @misc{luque2026survival,
-  author = {Luque-Fernández, Miguel Ángel},
-  title = {Tutorial de Análisis de Supervivencia en R},
-  year = {2026},
-  publisher = {GitHub},
-  url = {https://github.com/[tu-usuario]/Tutorial-Supervivencia-ES}
+  title        = {Tutorial de Análisis de Supervivencia en R},
+  author       = {Luque-Fernández, Miguel Ángel},
+  year         = {2026},
+  note         = {Tutorial, Zenodo},
+  doi          = {10.5281/zenodo.23218107},
+  url          = {https://doi.org/10.5281/zenodo.23218107}
 }
 ```
+
+El registro completo del depósito (con todos los metadatos y versiones) está disponible en Zenodo:
+**https://doi.org/10.5281/zenodo.23218107**
 
 ## Enlaces relacionados
 
