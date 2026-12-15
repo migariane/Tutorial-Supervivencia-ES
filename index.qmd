@@ -385,6 +385,11 @@ print(km_fit, print.rmean = TRUE)
 
 **Cómo leer esta salida**: la tabla muestra, por grupo, el número de sujetos (`n`), de eventos (`events`), la **mediana** de supervivencia y su IC95%. La mediana es el tiempo en que $\hat S(t)$ cruza 0.5. Cuando la curva nunca llega a 0.5 dentro del seguimiento, R devuelve `NA`: no es un error, sino una señal de que la supervivencia es alta y la mediana no es estimable con esos datos. Por eso también se reporta la **media restringida** (`*rmean`), que es el área bajo la curva hasta un límite de tiempo y puede estimarse aunque la mediana no exista.
 
+::: {.callout-tip}
+## Interpretación epidemiológica
+La mediana es la cifra que de verdad le importa a un paciente: "más de la mitad de las personas con mi perfil siguen sin recaer hasta este tiempo". Si en un grupo la mediana no se alcanza, eso ya dice algo clínicamente relevante: el pronóstico de ese grupo es bueno dentro del periodo de seguimiento disponible.
+:::
+
 ## Comparación de curvas de supervivencia
 
 ### Test de log-rank
@@ -426,6 +431,11 @@ survdiff(Surv(time, status) ~ x, data = aml)
 ```
 
 **Cómo leer `survdiff`**: la salida da `N` (sujetos por grupo), `Observed` (eventos observados), `Expected` (eventos que cabría esperar bajo $H_0$ si los riesgos fueran iguales), las contribuciones $(O-E)^2/E$ y $(O-E)^2/V$, y al final `Chisq` con sus grados de libertad y el p-valor. La clave está en comparar observados frente a esperados: si un grupo acumula muchos más eventos de los esperados, el estadístico crece y el p-valor baja. Un p-valor pequeño (habitualmente < 0.05) nos lleva a rechazar la igualdad de curvas.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+El log-rank solo dice que los grupos difieren de forma improbable por azar; no cuantifica el beneficio. Para comunicar el hallazgo a un clínico conviene acompañarlo siempre de las curvas de Kaplan-Meier (cuándo y cuánto se separan) y, si es posible, del hazard ratio del modelo de Cox, que sí resume la magnitud del efecto en una sola cifra.
+:::
 
 ### Test de Wilcoxon-Breslow-Gehan
 
@@ -702,7 +712,7 @@ summary(loglog_fit)
 
 ### Criterios de información
 
-**AIC (Akaike Information Criterion)**:
+**AIC (Akaike Information Criterion)** [@akaike1974]:
 
 $$\text{AIC} = -2 \log L + 2p$$
 
@@ -795,7 +805,7 @@ legend("topright",
 
 El **modelo de Cox** [@cox1972] es el modelo semiparamétrico más utilizado en análisis de supervivencia.
 
-Idea útil: Cox intenta explicar por qué unos sujetos “llegan antes al evento” que otros, pero sin imponer una forma paramétrica completa para el hazard basal. En lugar de eso, modela **cómo** cambian los riesgos relativos con covariables (vía HR), dejando que la forma exacta del riesgo a lo largo del tiempo quede “flexible” en el componente basal.
+Idea útil: Cox intenta explicar por qué unos sujetos “llegan antes al evento” que otros, pero sin imponer una forma paramétrica completa para el hazard basal. En lugar de eso, modela **cómo** cambian los riesgos relativos con covariables (vía HR), dejando que la forma exacta del riesgo a lo largo del tiempo quede “flexible” en el componente basal.
 
 ## Especificación del modelo
 
@@ -868,6 +878,11 @@ summary(cox_fit)
 ```
 
 **Cómo leer `summary(cox_fit)`**: la tabla principal tiene `coef` (el log-HR), `exp(coef)` (el **HR**), `se(coef)`, `z` y `Pr(>|z|)` (p-valor del test de Wald). Interpreta cada fila así: `exp(coef) > 1` sube el riesgo, `< 1` lo baja; un p-valor pequeño indica evidencia contra "sin efecto". Debajo, `Concordance` es el C-index (≈ 0.65 aquí), y las tres líneas de test (razón de verosimilitud, Wald y score/log-rank) contrastan globalmente que *todos* los coeficientes sean cero. Al final, `n` y `number of events` recuerdan que la potencia depende de los eventos observados, no solo del tamaño muestral.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+En estos datos de cáncer de pulmón, el hallazgo con más sentido clínico suele ser el estado funcional (`ph.ecog`): un paciente más dependiente para sus actividades diarias tiene, a igualdad del resto de variables, más riesgo de morir en cualquier momento del seguimiento. Es la variable que un oncólogo usaría para decidir con qué frecuencia revisar a un paciente, más que para elegir un tratamiento por sí sola. El sexo también suele aparecer como factor pronóstico en cáncer de pulmón: las mujeres tienden a sobrevivir más que los hombres con un perfil clínico similar, un patrón ya documentado en la literatura epidemiológica.
+:::
 
 ### Intervalos de confianza
 
@@ -1125,7 +1140,7 @@ print(cif_fit)
 
 El **modelo de Fine-Gray** [@fine1999] modela directamente la CIF a través del riesgo de subdistribución:
 
-Interpretación práctica (muy ligada a la pregunta clínica): cuando la pregunta es “¿qué probabilidad acumulada tengo de observar el **evento de interés** tipo $k$ antes de un horizonte de tiempo $t$, aunque pueda ocurrir un competidor primero?”, Fine-Gray es el modelo más directamente alineado. Por eso, cuando miras \$ \exp(\beta)\$, lo que te está diciendo (en el lenguaje correcto para supervivencia competitiva) es cómo cambia la **incidencia acumulada** esperada del evento $k$.
+Interpretación práctica (muy ligada a la pregunta clínica): cuando la pregunta es “¿qué probabilidad acumulada tengo de observar el **evento de interés** tipo $k$ antes de un horizonte de tiempo $t$, aunque pueda ocurrir un competidor primero?”, Fine-Gray es el modelo más directamente alineado. Por eso, cuando miras $\exp(\beta)$, lo que te está diciendo (en el lenguaje correcto para supervivencia competitiva) es cómo cambia la **incidencia acumulada** esperada del evento $k$.
 
 $$h_k^*(t \mid \mathbf{X}) = h_{0k}^*(t) \exp(\boldsymbol{\beta}_k' \mathbf{X})$$
 
@@ -1145,7 +1160,7 @@ summary(fg_fit)
 
 ## Modelos de fragilidad {#sec-fragilidad}
 
-Los **modelos de fragilidad** introducen heterogeneidad no observada mediante un efecto aleatorio:
+Los **modelos de fragilidad** [@vaupel1979] introducen heterogeneidad no observada mediante un efecto aleatorio:
 
 Interpretación humana: imagina que hay “pacientes con distinta tendencia natural” al evento (por factores que no medimos). En vez de forzar una única tendencia media para todos, el modelo permite que cada grupo/individuo tenga un nivel latente de riesgo (la fragilidad). Esto suele mejorar la calibración y los errores estándar cuando hay dependencia entre observaciones.
 
@@ -1207,7 +1222,7 @@ summary(ag_fit)
 
 ## Análisis de concordancia
 
-El **índice de concordancia (C-index)** mide la capacidad discriminativa del modelo: en términos sencillos, evalúa si los pacientes a los que el modelo asigna “peor pronóstico” tienden a experimentar el evento **antes** que los pacientes con pronóstico mejor.
+El **índice de concordancia (C-index)** [@harrell1982] mide la capacidad discriminativa del modelo: en términos sencillos, evalúa si los pacientes a los que el modelo asigna “peor pronóstico” tienden a experimentar el evento **antes** que los pacientes con pronóstico mejor.
 
 En un mundo ideal, el modelo clasificaría todas las parejas correctamente. En la práctica, los empates y la censura hacen que el valor esté entre 0 y 1.
 
@@ -1228,6 +1243,11 @@ survConcordance(Surv(time, status) ~ predict(cox_fit), data = lung)
 ```
 
 **Cómo leer la salida**: `concordance` da el valor `C` y su error estándar. Un `C = 0.5` equivale a tirar una moneda (sin capacidad discriminativa) y `C = 1` a discriminación perfecta; en la práctica clínica, valores entre 0.6 y 0.7 se consideran aceptables y por encima de 0.8, muy buenos. Un valor alrededor de 0.65 indica que el modelo acierta a ordenar (peor pronóstico = evento antes) de forma claramente mejor que el azar, pero con margen de mejora.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Un C-index de 0.65 significa, en términos de consulta, que si comparas dos pacientes elegidos al azar, uno de los cuales sobrevivió más que el otro, el modelo acierta cuál de los dos tenía peor pronóstico en unas 65 de cada 100 parejas. Es una discriminación modesta: útil para estratificar grupos de riesgo, pero insuficiente para decisiones individuales de alto impacto sin otras fuentes de información clínica.
+:::
 
 ## Validación del modelo
 
@@ -1291,7 +1311,7 @@ plot(cal, main = "Gráfico de calibración")
 
 Para un nuevo paciente con covariables $\mathbf{X}_{\text{new}}$, la función de supervivencia predicha es:
 
-Interpretación: esta curva predicha \$ \hat{S}(t\mid \mathbf{X}\_{\text{new}})\$ responde a la pregunta “¿cuánta supervivencia libre de evento espera el modelo para este perfil, a cada horizonte t?”.
+Interpretación: esta curva predicha $\hat{S}(t\mid \mathbf{X}_{\text{new}})$ responde a la pregunta “¿cuánta supervivencia libre de evento espera el modelo para este perfil, a cada horizonte t?”.
 
 Rigor: recuerda que es una **curva condicional**: depende del conjunto de covariables observado, del modelo (aquí Cox) y de suposiciones (p.ej., riesgos proporcionales).
 $$\hat{S}(t \mid \mathbf{X}_{\text{new}}) = \hat{S}_0(t)^{\exp(\hat{\boldsymbol{\beta}}' \mathbf{X}_{\text{new}})}$$
@@ -1334,7 +1354,7 @@ Después de ajustar Cox, la salida `summary(pred_surv, times = ...)` te da **pro
 
 **Cómo leer la salida**:
 
-- Para un perfil concreto (con covariables específicas), el valor en `surv` es \$ \hat{S}(t\mid \mathbf{X})\$, es decir, “probabilidad de que el paciente no haya tenido el evento antes de t”.
+- Para un perfil concreto (con covariables específicas), el valor en `surv` es $\hat{S}(t\mid \mathbf{X})$, es decir, “probabilidad de que el paciente no haya tenido el evento antes de t”.
 - Si comparas perfiles, valores **más bajos** implican peor supervivencia esperada (evento más probable antes).
 - No es una probabilidad “de ocurrencia final” por sí sola: está condicionada al modelo, a las covariables y al horizonte temporal $t$.
 
@@ -1345,6 +1365,11 @@ summary(pred_surv, times = 365)
 # Probabilidad de sobrevivir 2 años
 summary(pred_surv, times = 730)
 ```
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Esta es la pregunta que un paciente formula de otra manera en consulta: "¿qué probabilidad tengo de seguir vivo dentro de un año?". Comparar las probabilidades a 1 y 2 años entre los cuatro perfiles (edad, sexo, estado funcional) permite explicar, en términos concretos, cuánto pesa cada factor en el pronóstico individual, sin necesidad de hablar de hazard ratios.
+:::
 
 ## Nomogramas
 
@@ -1408,6 +1433,11 @@ print(kable(pred_table,
       caption = "Probabilidades de supervivencia predichas según edad del paciente"))
 ```
 
+::: {.callout-tip}
+## Interpretación epidemiológica
+La tabla muestra cómo cae la supervivencia esperada a medida que aumenta la edad, manteniendo fijos sexo y estado funcional. Ese gradiente, con la misma covariable en distintos valores, es justo lo que permite a un clínico explicar a una familia cómo cambia el pronóstico con la edad del paciente, sin tener que recalcular el modelo cada vez.
+:::
+
 # Consideraciones prácticas {#sec-practicas}
 
 ## Tamaño muestral
@@ -1428,7 +1458,7 @@ Elimina sujetos con valores faltantes. **Problema**: Pérdida de información y 
 
 ### Imputación múltiple
 
-Genera varios conjuntos de datos imputados y combina los resultados.
+Genera varios conjuntos de datos imputados y combina los resultados siguiendo las reglas de Rubin [@rubin1987], implementadas en R por el paquete `mice` [@vanbuuren2011].
 
 ```{r imputacion}
 # Ejemplo de imputación múltiple con mice
@@ -1469,6 +1499,8 @@ summary(step_model)
 **Cómo leer la salida (y un aviso de rigor)**: `step()` elimina covariables de una en una buscando el menor AIC, y el `summary` final es el del modelo resultante. Es una herramienta cómoda, pero conviene usarla con cautela: la selección automática puede sobreajustar, y los p-valores del modelo final están sesgados (no reflejan la búsqueda previa). Mejor como guía exploratoria que como prueba concluyente.
 
 ### Regularización (LASSO)
+
+El **LASSO** [@tibshirani1996] penaliza los coeficientes para encoger hacia cero los menos útiles; su extensión al modelo de Cox mediante descenso por coordenadas [@simon2011] es la que implementa `glmnet`.
 
 ```{r lasso}
 #| warning: false
@@ -1550,6 +1582,11 @@ forestplot(tabletext,
 
 **Cómo leer el forest plot**: cada fila es una covariable con su HR representado como un punto y su IC95% como una línea horizontal. La referencia es la línea vertical en `HR = 1`. Si el intervalo no cruza esa línea, el efecto es "significativo" al 5%; si la cruza, no se puede descartar el efecto nulo. El forest plot resume de un vistazo magnitud, dirección y precisión de todos los efectos.
 
+::: {.callout-tip}
+## Interpretación epidemiológica
+El forest plot es la forma más rápida de priorizar variables pronósticas en una sesión clínica: las que quedan lejos de la línea de HR = 1, sin cruzarla, son las que realmente distinguen pacientes de mejor o peor pronóstico una vez ajustado por el resto. Las que cruzan la línea probablemente no aportan información pronóstica adicional en este modelo, aunque puedan seguir siendo relevantes por otras razones (toxicidad, coste, preferencia del paciente).
+:::
+
 # Casos de estudio {#sec-casos}
 
 ## Caso 1: Trasplante de médula ósea
@@ -1587,6 +1624,11 @@ summary(cox_bmt)
 
 **Cómo leer este caso**: al ser datos simulados, la lectura es *ilustrativa* del flujo de trabajo, no una conclusión clínica real. El `summary(cox_bmt)` se interpreta igual que el Cox general: `exp(coef)` por fila, con la diferencia de que ahora tienes covariables categóricas (el donante y la enfermedad se desglosan en categorías de referencia). Lo importante aquí es practicar el patrón completo: KM descriptivo + modelo multivariado + inspección de HR.
 
+::: {.callout-tip}
+## Interpretación epidemiológica
+Aunque los datos son simulados, el patrón de análisis reproduce una pregunta real en trasplante hematopoyético: ¿cambia el pronóstico según el tipo de donante (relacionado o no) una vez se ajusta por edad y enfermedad de base? Esa es la lógica que sigue un hematólogo para comparar, entre varios donantes disponibles, cuál ofrece mejores expectativas de supervivencia.
+:::
+
 ## Caso 2: Cáncer de mama
 
 ```{r caso-mama}
@@ -1618,6 +1660,11 @@ print(test_ph_mama)
 ```
 
 **Cómo leer `cox.zph` en este caso**: la tabla da, para cada covariable (y globalmente), un `chisq` y un p-valor. Aquí conviene mirar la fila `GLOBAL`: si su p-valor es grande (> 0.05), la asunción de riesgos proporcionales se sostiene para el conjunto del modelo; si alguna covariable individual da un p-valor pequeño, esa variable en concreto no tiene un efecto proporcional y habría que estratificar o modelar su efecto dependiente del tiempo.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+En cáncer de mama real, el tamaño tumoral, el número de ganglios afectados y el estado de receptores de estrógeno (ER) son justamente los pilares de la estadificación pronóstica clásica. Un modelo como este, aunque aquí ajustado con datos simulados, es la base estadística de las calculadoras de riesgo que se usan en la práctica para decidir, por ejemplo, si añadir quimioterapia adyuvante a una paciente concreta.
+:::
 
 # Software y recursos {#sec-recursos}
 
@@ -1667,6 +1714,27 @@ La elección del método depende de:
 - Estructura de los datos (censura, covariables, eventos competitivos)
 - Asunciones que estemos dispuestos a hacer
 - Tamaño muestral disponible
+
+# Cómo citar este tutorial {#sec-citar}
+
+Si este tutorial te resulta útil en tu docencia, investigación o práctica clínica, puedes citarlo así:
+
+> Luque-Fernández, M. A. (2026). *Tutorial de Análisis de Supervivencia en R*. Zenodo. https://doi.org/10.5281/zenodo.23218107
+
+En formato BibTeX:
+
+```bibtex
+@misc{luque2026survival,
+  title        = {Tutorial de Análisis de Supervivencia en R},
+  author       = {Luque-Fernández, Miguel Ángel},
+  year         = {2026},
+  note         = {Tutorial, Zenodo},
+  doi          = {10.5281/zenodo.23218107},
+  url          = {https://doi.org/10.5281/zenodo.23218107}
+}
+```
+
+Una versión en PDF de todo el tutorial, con el mismo contenido y referencias, está disponible para descargar en [index.pdf](index.pdf).
 
 # Referencias {#sec-referencias}
 

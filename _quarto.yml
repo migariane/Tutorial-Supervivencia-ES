@@ -11,6 +11,9 @@ website:
       - text: "Inicio"
         href: index.qmd
     right:
+      - text: "Descargar PDF"
+        icon: file-earmark-pdf
+        href: index.pdf
       - icon: github
         href: https://github.com/migariane/Tutorial-Supervivencia-ES
   sidebar:
@@ -41,6 +44,23 @@ format:
     anchor-sections: true
     smooth-scroll: true
     link-external-newwindow: true
+# add format pdf
+  pdf:
+    documentclass: article
+    fontsize: 11pt
+    geometry: margin=1in
+    link-citations: true
+    linkcolor: blue
+    colorlinks: true
+    toc: true
+    toc-depth: 3
+    number-sections: true
+    fig-width: 6
+    fig-height: 4.5
+    df-print: paged
+    pdf-engine: xelatex
+    toc-number-depth: 3
+    toc-title: "Índice"
 
 bibliography: references.bib
 csl: vancouver.csl
@@ -50,3 +70,4 @@ execute:
   freeze: auto
   warning: false
   message: false
+
