@@ -14,8 +14,6 @@ website:
       - text: "Descargar PDF"
         icon: file-earmark-pdf
         href: index.pdf
-      - icon: github
-        href: https://github.com/migariane/Tutorial-Supervivencia-ES
   sidebar:
     style: "docked"
     contents:

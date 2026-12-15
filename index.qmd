@@ -108,6 +108,13 @@ library(cmprsk)        # Riesgos competitivos
 
 # Configuración de gráficos
 theme_set(theme_minimal())
+
+# Formato de valor p "a la JAMA/NEJM/Lancet": sin cero inicial, redondeado a 3 decimales,
+# usado en los ejemplos de reporte de resultados a lo largo del tutorial
+fmt_p <- function(p) {
+  if (p < 0.001) return("<.001")
+  sub("^0", "", sprintf("%.3f", p))
+}
 ```
 
 # Conceptos fundamentales {#sec-conceptos}
@@ -381,6 +388,13 @@ $$\hat{S}(t_{0.5}) = 0.5$$
 ```{r km-mediana}
 # Calcular medianas
 print(km_fit, print.rmean = TRUE)
+
+# Tabla de medianas + IC95% por grupo, para citarlas en el texto
+tab_mediana <- summary(km_fit)$table
+fmt_ci <- function(lcl, ucl) {
+  ucl_txt <- if (is.na(ucl)) "no alcanzado" else round(ucl, 0)
+  paste0(round(lcl, 0), " a ", ucl_txt)
+}
 ```
 
 **Cómo leer esta salida**: la tabla muestra, por grupo, el número de sujetos (`n`), de eventos (`events`), la **mediana** de supervivencia y su IC95%. La mediana es el tiempo en que $\hat S(t)$ cruza 0.5. Cuando la curva nunca llega a 0.5 dentro del seguimiento, R devuelve `NA`: no es un error, sino una señal de que la supervivencia es alta y la mediana no es estimable con esos datos. Por eso también se reporta la **media restringida** (`*rmean`), que es el área bajo la curva hasta un límite de tiempo y puede estimarse aunque la mediana no exista.
@@ -388,6 +402,12 @@ print(km_fit, print.rmean = TRUE)
 ::: {.callout-tip}
 ## Interpretación epidemiológica
 La mediana es la cifra que de verdad le importa a un paciente: "más de la mitad de las personas con mi perfil siguen sin recaer hasta este tiempo". Si en un grupo la mediana no se alcanza, eso ya dice algo clínicamente relevante: el pronóstico de ese grupo es bueno dentro del periodo de seguimiento disponible.
+
+**Así se reportaría en una revista como JAMA, NEJM o The Lancet**: los ensayos de oncología (p. ej., en *Lancet Oncology* o en el *New England Journal of Medicine*) casi siempre presentan la mediana junto a su IC95% y el valor p del log-rank en la misma frase:
+
+> *"La mediana del tiempo de remisión fue de `r tab_mediana["x=Maintained","median"]` semanas (IC 95%, `r fmt_ci(tab_mediana["x=Maintained","0.95LCL"], tab_mediana["x=Maintained","0.95UCL"])`) en el grupo con quimioterapia de mantenimiento, frente a `r tab_mediana["x=Nonmaintained","median"]` semanas (IC 95%, `r fmt_ci(tab_mediana["x=Nonmaintained","0.95LCL"], tab_mediana["x=Nonmaintained","0.95UCL"])`) en el grupo sin mantenimiento."*
+
+Cuando el límite superior del IC no se alcanza (como aquí), se escribe tal cual "no alcanzado" (*not reached*, NR, en inglés) en vez de dejarlo en blanco o inventar un número: es información real sobre el seguimiento, no un dato que falte.
 :::
 
 ## Comparación de curvas de supervivencia
@@ -427,7 +447,12 @@ que se distinguen por el peso $w_j$ asignado a cada tiempo $t_j$:
 
 ```{r logrank}
 # Test de log-rank
-survdiff(Surv(time, status) ~ x, data = aml)
+sd_logrank <- survdiff(Surv(time, status) ~ x, data = aml)
+sd_logrank
+
+# Valor p del log-rank, para citarlo en el texto
+p_logrank <- 1 - pchisq(sd_logrank$chisq, length(sd_logrank$n) - 1)
+p_logrank_fmt <- fmt_p(p_logrank)
 ```
 
 **Cómo leer `survdiff`**: la salida da `N` (sujetos por grupo), `Observed` (eventos observados), `Expected` (eventos que cabría esperar bajo $H_0$ si los riesgos fueran iguales), las contribuciones $(O-E)^2/E$ y $(O-E)^2/V$, y al final `Chisq` con sus grados de libertad y el p-valor. La clave está en comparar observados frente a esperados: si un grupo acumula muchos más eventos de los esperados, el estadístico crece y el p-valor baja. Un p-valor pequeño (habitualmente < 0.05) nos lleva a rechazar la igualdad de curvas.
@@ -435,6 +460,12 @@ survdiff(Surv(time, status) ~ x, data = aml)
 ::: {.callout-tip}
 ## Interpretación epidemiológica
 El log-rank solo dice que los grupos difieren de forma improbable por azar; no cuantifica el beneficio. Para comunicar el hallazgo a un clínico conviene acompañarlo siempre de las curvas de Kaplan-Meier (cuándo y cuánto se separan) y, si es posible, del hazard ratio del modelo de Cox, que sí resume la magnitud del efecto en una sola cifra.
+
+**Así se reportaría en una revista como JAMA, NEJM o The Lancet**: el valor p del log-rank casi siempre acompaña directamente a la figura de Kaplan-Meier, en el pie de figura o en el propio gráfico, no en el texto:
+
+> *"Figura 1. Curvas de Kaplan-Meier del tiempo hasta la recaída según el grupo de tratamiento (P = `r p_logrank_fmt` por el test de log-rank)."*
+
+Con `r p_logrank_fmt`, este resultado concreto es un buen ejemplo de un hallazgo "casi significativo": la figura sugiere una posible diferencia, pero la muestra es pequeña (`r sum(sd_logrank$n)` pacientes) y el log-rank no alcanza el umbral convencional de 0.05. Es tentador redondear esto a "no hubo diferencia", pero lo honesto es reportar el valor p exacto y dejar que el lector juzgue si el tamaño muestral era suficiente para detectar un efecto de esta magnitud — precisamente la pregunta que aborda el cálculo de tamaño muestral y potencia (@sec-practicas).
 :::
 
 ### Test de Wilcoxon-Breslow-Gehan
@@ -614,13 +645,37 @@ summary(exp_fit)
 lambda_exp <- 1 / exp(coef(exp_fit)[1])
 cat("Lambda estimado:", lambda_exp, "\n")
 cat("Tiempo medio:", 1/lambda_exp, "\n")
+
+# Razón de tiempos (TR) del grupo "Nonmaintained" frente al de referencia "Maintained",
+# con su IC95% y valor p, para reportarla en formato de revista médica
+TR_exp <- unname(exp(coef(exp_fit)["xNonmaintained"]))
+TR_exp_ci <- unname(exp(confint(exp_fit)["xNonmaintained", ]))
+p_exp <- unname(summary(exp_fit)$table["xNonmaintained", "p"])
+cat("TR (Nonmaintained vs Maintained):", round(TR_exp, 2),
+    " IC95%:", round(TR_exp_ci, 2), " p =", round(p_exp, 3), "\n")
+
+p_exp_fmt <- fmt_p(p_exp)
+
+# Tiempos medianos predichos por grupo (propiedad AFT: su razón reproduce el TR)
+mediana_exp <- predict(exp_fit, newdata = data.frame(x = levels(aml$x)),
+                       type = "quantile", p = 0.5)
+names(mediana_exp) <- levels(aml$x)
+print(round(mediana_exp, 1))
 ```
 
 **Cómo leer la salida de `summary(exp_fit)`**: `survreg` trabaja en escala log-tiempo, de modo que los `Value` son coeficientes AFT. El `(Intercept)` es $\log$ de la escala del tiempo y, para la exponencial, $\lambda = 1/\exp(\text{intercept})$ es el riesgo constante. Las columnas `z` y `p` testean si cada coeficiente es distinto de cero. Fíjate en que la exponencial no estima `Log(scale)` (queda fijo), porque asume $\gamma = 1$. El `Tiempo medio` impreso es $1/\lambda$: el tiempo medio esperado hasta el evento bajo riesgo constante.
 
+En este ajuste, el grupo sin mantenimiento tiene $\exp(\hat\beta_x) = `r round(TR_exp, 2)`$: su tiempo hasta la recaída se multiplica por `r round(TR_exp, 2)` respecto al grupo con quimioterapia de mantenimiento. Dicho de otro modo, el mantenimiento alarga el tiempo hasta la recaída en un factor de `r round(1/TR_exp, 1)` (el inverso del TR). La mediana predicha lo confirma en semanas concretas: `r round(mediana_exp[["Maintained"]], 0)` semanas en el grupo mantenido frente a `r round(mediana_exp[["Nonmaintained"]], 0)` en el no mantenido, una razón de `r round(mediana_exp[["Nonmaintained"]]/mediana_exp[["Maintained"]], 2)` que reproduce el TR casi exactamente — porque en un modelo AFT **todos** los percentiles del tiempo (no solo la mediana) se desplazan por el mismo factor multiplicativo, no solo la media.
+
 ::: {.callout-tip}
 ## Interpretación epidemiológica
-Aquí `x` es el grupo de tratamiento, así que $\exp(\beta_x)$ es la razón de tiempos de ese grupo frente al de referencia: mayor que 1 alarga el tiempo medio hasta la recaída, menor que 1 lo acorta. Pero la exponencial también implica algo clínicamente fuerte que conviene explicitar: al asumir riesgo constante, el modelo dice que el riesgo de recaer el próximo mes es el mismo a los 2 meses de seguimiento que a los 20. Esa es una asunción fuerte para la mayoría de enfermedades (donde el riesgo suele cambiar con el tiempo transcurrido) y conviene contrastarla con el diagnóstico gráfico antes de usarla para pronóstico.
+Aquí `x` es el grupo de tratamiento, así que $\exp(\beta_x)$ es la razón de tiempos de ese grupo frente al de referencia: mayor que 1 alarga el tiempo medio hasta la recaída, menor que 1 lo acorta. Con los números concretos de arriba, la frase que le darías a un paciente es directa: "con mantenimiento, el tiempo típico hasta la recaída es unas `r round(1/TR_exp, 1)` veces más largo". Esa es la ventaja práctica de pensar en escala de tiempo en vez de en hazard ratio: no hace falta traducir nada, el número ya está en las unidades que le importan al paciente (semanas, meses). Pero la exponencial también implica algo clínicamente fuerte que conviene explicitar: al asumir riesgo constante, el modelo dice que el riesgo de recaer el próximo mes es el mismo a los 2 meses de seguimiento que a los 20. Esa es una asunción fuerte para la mayoría de enfermedades (donde el riesgo suele cambiar con el tiempo transcurrido) y conviene contrastarla con el diagnóstico gráfico antes de usarla para pronóstico.
+
+**Así se reportaría en una revista como JAMA, NEJM o The Lancet**: siguiendo la convención habitual de esas revistas (estimador puntual; IC 95%; valor p exacto, sin redondear a "p < 0.05"), el resultado de este ajuste se escribiría como:
+
+> *"El tiempo hasta la recaída fue más corto en el grupo sin quimioterapia de mantenimiento que en el grupo con mantenimiento (razón de tiempos, `r round(TR_exp, 2)`; IC 95%, `r round(TR_exp_ci[1], 2)`-`r round(TR_exp_ci[2], 2)`; P = `r p_exp_fmt`)."*
+
+Fíjate en el formato: el IC 95% acompaña siempre al estimador (nunca se reporta uno sin el otro), y el valor p se dice "P = .047", no "p < 0.05" — las revistas de alto impacto piden el valor exacto porque 0.047 y 0.001 cuentan historias de precisión muy distintas aunque ambos sean "significativos".
 :::
 
 ## Distribución de Weibull
@@ -669,6 +724,10 @@ lambda_weib <- exp(-coef(weib_fit)[1] / weib_fit$scale)
 cat("Gamma (forma):", gamma_weib, "\n")
 cat("Lambda (escala):", lambda_weib, "\n")
 
+# Razón de tiempos (TR) del grupo "Nonmaintained" frente al de referencia "Maintained"
+TR_weib <- unname(exp(coef(weib_fit)["xNonmaintained"]))
+cat("TR (Nonmaintained vs Maintained):", round(TR_weib, 2), "\n")
+
 # Verificación gráfica: log-log plot
 # Si Weibull es apropiada, debe ser lineal
 km_all <- survfit(Surv(time, status) ~ 1, data = aml)
@@ -683,7 +742,7 @@ abline(lm(log(-log(km_all$surv[ok])) ~ log(km_all$time[ok])), col = "red")
 
 ::: {.callout-tip}
 ## Interpretación epidemiológica
-De nuevo, $\exp(\beta_x)$ es una razón de tiempos: cuánto se multiplica el tiempo hasta la recaída en el grupo tratado frente al de referencia. Lo que añade la Weibull frente a la exponencial es que el propio parámetro de forma $\gamma$ ya es un hallazgo clínico independiente del tratamiento: si $\gamma > 1$, el riesgo de recaída aumenta cuanto más tiempo lleva el paciente en remisión, lo que sugiere vigilar más de cerca a quienes llevan más tiempo en seguimiento; si $\gamma < 1$, el riesgo es mayor justo al principio y disminuye después, señalando que el periodo crítico es el arranque del seguimiento.
+De nuevo, $\exp(\beta_x) = `r round(TR_weib, 2)`$ es una razón de tiempos: el grupo no mantenido tarda, en promedio, `r round(TR_weib, 2)` veces el tiempo del grupo mantenido en recaer (equivalentemente, el mantenimiento alarga el tiempo hasta la recaída `r round(1/TR_weib, 1)` veces). Nota que esta cifra apenas cambia frente al `r round(TR_exp, 2)` de la exponencial: eso es tranquilizador, porque sugiere que la conclusión clínica ("el mantenimiento alarga la remisión a más del doble") no depende de haber elegido bien la forma de la distribución. Lo que sí añade la Weibull frente a la exponencial es que el propio parámetro de forma $\gamma$ ya es un hallazgo clínico independiente del tratamiento: si $\gamma > 1$, el riesgo de recaída aumenta cuanto más tiempo lleva el paciente en remisión, lo que sugiere vigilar más de cerca a quienes llevan más tiempo en seguimiento; si $\gamma < 1$, el riesgo es mayor justo al principio y disminuye después, señalando que el periodo crítico es el arranque del seguimiento.
 :::
 
 ## Distribución log-normal
@@ -771,17 +830,23 @@ comparacion <- data.frame(
   Modelo = names(modelos),
   AIC = sapply(modelos, AIC),
   BIC = sapply(modelos, BIC),
-  LogLik = sapply(modelos, logLik)
+  LogLik = sapply(modelos, logLik),
+  TR_x = sapply(modelos, function(m) unname(exp(coef(m)["xNonmaintained"]))),
+  p_x = sapply(modelos, function(m) unname(summary(m)$table["xNonmaintained", "p"]))
 )
 
-kable(comparacion, digits = 2, caption = "Comparación de modelos paramétricos")
+kable(comparacion, digits = c(0, 2, 2, 2, 2, 3),
+      col.names = c("Modelo", "AIC", "BIC", "Log-verosimilitud", "TR (x)", "p (x)"),
+      caption = "Comparación de modelos paramétricos, incluida la razón de tiempos (TR) del efecto de tratamiento bajo cada distribución")
 ```
 
-**Cómo leer la tabla AIC/BIC**: los tres criterios (AIC, BIC y log-verosimilitud) sirven para comparar modelos, anidados o no, pero no son medidas absolutas de bondad. El modelo con **menor** AIC (y menor BIC) es el que mejor equilibra ajuste y complejidad. BIC penaliza más los parámetros extra, así que tiende a elegir modelos más parsimoniosos. La regla práctica: si dos modelos difieren en AIC en más de 2–4 puntos, la diferencia se considera relevante; diferencias menores son un "empate" y conviene quedarse con el más simple.
+**Cómo leer la tabla AIC/BIC**: los tres criterios (AIC, BIC y log-verosimilitud) sirven para comparar modelos, anidados o no, pero no son medidas absolutas de bondad. El modelo con **menor** AIC (y menor BIC) es el que mejor equilibra ajuste y complejidad. BIC penaliza más los parámetros extra, así que tiende a elegir modelos más parsimoniosos. La regla práctica: si dos modelos difieren en AIC en más de 2–4 puntos, la diferencia se considera relevante; diferencias menores son un "empate" y conviene quedarse con el más simple. Las columnas `TR (x)` y `p (x)` no son parte del AIC/BIC: se añaden aquí para comprobar algo distinto — si la conclusión clínica sobre el efecto del tratamiento es la misma pase lo que pase con la forma de la distribución.
 
 ::: {.callout-tip}
 ## Interpretación epidemiológica
 Elegir entre exponencial, Weibull, log-normal o log-logística no es solo un ejercicio estadístico: cada forma implica una historia clínica distinta sobre cómo cambia el riesgo con el tiempo (constante, creciente, decreciente o en forma de campana). El AIC ayuda a descartar formas que claramente no encajan con los datos, pero la elección final también debería apoyarse en lo que se sabe de la enfermedad: si el riesgo quirúrgico temprano es un hecho clínico conocido, un modelo que no pueda representarlo (como la exponencial) es poco creíble aunque su AIC sea competitivo.
+
+**Comprobación de robustez (algo que rara vez se muestra pero que todo buen análisis debería mirar)**: fíjate en la columna `TR (x)` de la tabla. Las cuatro distribuciones estiman una razón de tiempos muy parecida (entre `r round(min(comparacion$TR_x), 2)` y `r round(max(comparacion$TR_x), 2)`), todas en la misma dirección clínica: la quimioterapia de mantenimiento alarga el tiempo hasta la recaída, pase lo que pase con la forma asumida para el riesgo. Eso es tranquilizador. Pero mira ahora la columna `p (x)`: el valor p pasa de ser "significativo" al 5% en algunas distribuciones a no serlo en otras, aunque la magnitud del efecto apenas cambie. Es una lección honesta para un epidemiólogo en formación: la *dirección* y la *magnitud* de un hallazgo pueden ser robustas al modelo elegido, mientras que la *significación estadística* (que depende también de cuánta información use cada distribución sobre la forma del riesgo) puede no serlo. Por eso un buen informe de resultados no se apoya solo en "p < 0.05", sino en el tamaño del efecto y su consistencia entre análisis de sensibilidad.
 :::
 
 ### Gráfico comparativo
@@ -914,6 +979,13 @@ cox_fit <- coxph(Surv(time, status) ~ age + sex + ph.ecog + ph.karno +
                  data = lung)
 
 summary(cox_fit)
+
+# HR + IC95% + p para ph.ecog, para citarlo en formato de revista médica
+s_cox <- summary(cox_fit)
+HR_ecog <- unname(s_cox$conf.int["ph.ecog", "exp(coef)"])
+HR_ecog_ci <- unname(s_cox$conf.int["ph.ecog", c("lower .95", "upper .95")])
+p_ecog <- unname(s_cox$coefficients["ph.ecog", "Pr(>|z|)"])
+p_ecog_fmt <- fmt_p(p_ecog)
 ```
 
 **Cómo leer `summary(cox_fit)`**: la tabla principal tiene `coef` (el log-HR), `exp(coef)` (el **HR**), `se(coef)`, `z` y `Pr(>|z|)` (p-valor del test de Wald). Interpreta cada fila así: `exp(coef) > 1` sube el riesgo, `< 1` lo baja; un p-valor pequeño indica evidencia contra "sin efecto". Debajo, `Concordance` es el C-index (≈ 0.65 aquí), y las tres líneas de test (razón de verosimilitud, Wald y score/log-rank) contrastan globalmente que *todos* los coeficientes sean cero. Al final, `n` y `number of events` recuerdan que la potencia depende de los eventos observados, no solo del tamaño muestral.
@@ -921,6 +993,12 @@ summary(cox_fit)
 ::: {.callout-tip}
 ## Interpretación epidemiológica
 En estos datos de cáncer de pulmón, el hallazgo con más sentido clínico suele ser el estado funcional (`ph.ecog`): un paciente más dependiente para sus actividades diarias tiene, a igualdad del resto de variables, más riesgo de morir en cualquier momento del seguimiento. Es la variable que un oncólogo usaría para decidir con qué frecuencia revisar a un paciente, más que para elegir un tratamiento por sí sola. El sexo también suele aparecer como factor pronóstico en cáncer de pulmón: las mujeres tienden a sobrevivir más que los hombres con un perfil clínico similar, un patrón ya documentado en la literatura epidemiológica.
+
+**Así se reportaría en una revista como JAMA, NEJM o The Lancet**: en la sección de resultados de un análisis multivariable, este hallazgo se citaría junto con de qué otras variables se ajustó, siguiendo el formato estándar de las tablas de regresión de Cox:
+
+> *"En el análisis multivariable, ajustado por edad, sexo, estado nutricional (`meal.cal`, pérdida de peso) y estado funcional evaluado por el médico y por el paciente, cada punto adicional en la escala ECOG se asoció con un mayor riesgo de muerte (razón de riesgos [HR], `r round(HR_ecog, 2)`; IC 95%, `r round(HR_ecog_ci[1], 2)`-`r round(HR_ecog_ci[2], 2)`; P = `r p_ecog_fmt`)."*
+
+Nótese la estructura fija que exigen estas revistas: variable → HR → IC95% → P, siempre en ese orden y siempre especificando frente a qué unidad de cambio se interpreta el HR (aquí, "por cada punto adicional en la escala ECOG", no "por tener ECOG alto", que sería ambiguo).
 :::
 
 ### Intervalos de confianza
