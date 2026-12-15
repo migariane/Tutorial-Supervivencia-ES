@@ -551,6 +551,11 @@ head(cbind(tiempo = km_all$time,
 
 **Cómo leer la salida**: las dos curvas son prácticamente indistinguibles (saltan en los mismos tiempos de evento), pero la transformación de Kaplan-Meier (azul) queda ligeramente por encima de Nelson-Aalen (rojo). La tabla confirma que, tiempo a tiempo, $H_{NA}$ queda apenas por debajo de $H_{KM}$, y que ambas crecen de forma monótona acumulando $d_j/n_j$ (o su transformación logarítmica).
 
+::: {.callout-tip}
+## Interpretación epidemiológica
+$H(t)$ es, en el fondo, el número **esperado de eventos por persona** acumulado hasta $t$ si el evento pudiera repetirse (lo que lo conecta directamente con los eventos recurrentes de @sec-avanzados). Por eso tiene una lectura clínica muy directa: $H(t)=0.1$ equivale, aproximadamente, a que 1 de cada 10 personas en riesgo ha sufrido el evento hasta ese momento; cuando $H(t)$ supera 1, ya no se interpreta como una proporción (algunas personas, en promedio, estarían "contando" más de un evento), señal de que conviene mirar también $S(t)=\exp(-H(t))$ para no perder la intuición de probabilidad.
+:::
+
 # Modelos paramétricos {#sec-parametricos}
 
 Los modelos paramétricos asumen que los tiempos de supervivencia siguen una distribución de probabilidad específica. A diferencia del estimador de Kaplan-Meier (completamente no paramétrico), estos modelos imponen una forma funcional para la función de riesgo, lo que permite **extrapolar** más allá del último tiempo observado, obtener estimaciones más eficientes (menor varianza) cuando el modelo es correcto y realizar predicciones explícitas de la función de supervivencia.
@@ -567,6 +572,11 @@ donde $W_i$ es un error con distribución fija (normal, valor extremo, logístic
 - $\beta_k < 0$ ($\exp(\beta_k) < 1$) → tiempos **más cortos**, el evento tiende a ocurrir antes.
 
 Este es el contraste esencial con el modelo de Cox: allí $\exp(\beta_k)$ es una **razón de riesgos (HR)** que multiplica el *hazard* (la tasa instantánea de riesgo), mientras que aquí $\exp(\beta_k)$ multiplica el *tiempo*. Son escalas distintas: AFT actúa sobre el tiempo, Cox actúa sobre el riesgo [@kleinbaum2012; @hosmer2008].
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+En Cox, $\exp(\beta)$ responde a "¿cuánto cambia el riesgo instantáneo de que ocurra el evento?"; en un modelo AFT, $\exp(\beta)$ responde a una pregunta distinta y, para un paciente, a menudo más intuitiva: "¿cuánto cambia el tiempo que tarda en ocurrir el evento?". Esta razón de tiempos (*time ratio*, TR) se lee igual que un HR pero sobre la escala temporal: un TR de 2 significa que ese grupo tarda, en promedio, el doble de tiempo en llegar al evento (el factor "estira" la supervivencia); un TR de 0.5 significa que lo alcanza en la mitad de tiempo. Decirle a un paciente "este tratamiento duplica el tiempo libre de recaída" suele aterrizar mejor en consulta que "reduce el hazard instantáneo a la mitad", aunque ambas lecturas puedan ser compatibles bajo el mismo modelo.
+:::
 
 ## Distribución exponencial
 
@@ -608,9 +618,14 @@ cat("Tiempo medio:", 1/lambda_exp, "\n")
 
 **Cómo leer la salida de `summary(exp_fit)`**: `survreg` trabaja en escala log-tiempo, de modo que los `Value` son coeficientes AFT. El `(Intercept)` es $\log$ de la escala del tiempo y, para la exponencial, $\lambda = 1/\exp(\text{intercept})$ es el riesgo constante. Las columnas `z` y `p` testean si cada coeficiente es distinto de cero. Fíjate en que la exponencial no estima `Log(scale)` (queda fijo), porque asume $\gamma = 1$. El `Tiempo medio` impreso es $1/\lambda$: el tiempo medio esperado hasta el evento bajo riesgo constante.
 
+::: {.callout-tip}
+## Interpretación epidemiológica
+Aquí `x` es el grupo de tratamiento, así que $\exp(\beta_x)$ es la razón de tiempos de ese grupo frente al de referencia: mayor que 1 alarga el tiempo medio hasta la recaída, menor que 1 lo acorta. Pero la exponencial también implica algo clínicamente fuerte que conviene explicitar: al asumir riesgo constante, el modelo dice que el riesgo de recaer el próximo mes es el mismo a los 2 meses de seguimiento que a los 20. Esa es una asunción fuerte para la mayoría de enfermedades (donde el riesgo suele cambiar con el tiempo transcurrido) y conviene contrastarla con el diagnóstico gráfico antes de usarla para pronóstico.
+:::
+
 ## Distribución de Weibull
 
-Generalización de la exponencial que permite riesgo creciente, decreciente o constante.
+La **distribución de Weibull** es, con diferencia, la más usada en modelos paramétricos de supervivencia: generaliza la exponencial añadiendo un parámetro de forma $\gamma$ que permite que el riesgo crezca, decrezca o se mantenga constante con el tiempo. Esa flexibilidad es lo que la hace clínicamente útil: un riesgo creciente ($\gamma>1$) describe, por ejemplo, el deterioro progresivo típico de una enfermedad degenerativa, mientras que uno decreciente ($\gamma<1$) describe un riesgo quirúrgico, alto justo tras la intervención y cada vez menor cuanto más tiempo pasa el paciente sin complicaciones.
 
 ### Funciones
 
@@ -666,6 +681,11 @@ abline(lm(log(-log(km_all$surv[ok])) ~ log(km_all$time[ok])), col = "red")
 
 **Cómo leer la salida de Weibull**: además de los coeficientes AFT (escala log-tiempo), ahora aparece `Log(scale)` y `Scale`. El parámetro de forma es $\gamma = 1/\text{Scale}$ (aquí impreso como `Gamma (forma)`). Si $\gamma > 1$ el riesgo crece con el tiempo; si $\gamma < 1$ decrece; si $\gamma \approx 1$ la Weibull se reduce a la exponencial. El gráfico log-log de abajo es un diagnóstico: si los puntos se alinean en una recta, la Weibull es razonable; una curvatura clara sugiere probar otras distribuciones.
 
+::: {.callout-tip}
+## Interpretación epidemiológica
+De nuevo, $\exp(\beta_x)$ es una razón de tiempos: cuánto se multiplica el tiempo hasta la recaída en el grupo tratado frente al de referencia. Lo que añade la Weibull frente a la exponencial es que el propio parámetro de forma $\gamma$ ya es un hallazgo clínico independiente del tratamiento: si $\gamma > 1$, el riesgo de recaída aumenta cuanto más tiempo lleva el paciente en remisión, lo que sugiere vigilar más de cerca a quienes llevan más tiempo en seguimiento; si $\gamma < 1$, el riesgo es mayor justo al principio y disminuye después, señalando que el periodo crítico es el arranque del seguimiento.
+:::
+
 ## Distribución log-normal
 
 Los logaritmos de los tiempos siguen una distribución normal.
@@ -689,6 +709,13 @@ lognorm_fit <- survreg(Surv(time, status) ~ x, data = aml, dist = "lognormal")
 summary(lognorm_fit)
 ```
 
+**Cómo leer la salida**: igual que en Weibull, `Value` son coeficientes en escala log-tiempo y `Log(scale)` controla la dispersión de los log-tiempos alrededor de la media. La diferencia es que aquí no hay un único parámetro de forma que resuma "riesgo creciente o decreciente": el riesgo sube al principio y baja después, así que esa forma de campana queda implícita en $\sigma$ más que en un número que se lea de un vistazo.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+La forma de campana del riesgo log-normal encaja con procesos donde el peligro no es constante ni monótono: por ejemplo, el riesgo de rechazo tras un trasplante, que sube en los primeros meses mientras se ajusta la inmunosupresión y después baja según el injerto se estabiliza. $\exp(\beta_x)$ sigue siendo una razón de tiempos, pero aquí conviene mirar también la curva de $S(t)$: dos grupos pueden compartir la misma razón de tiempos y, aun así, cruzar sus curvas de riesgo en momentos distintos del seguimiento, algo que un HR o un TR por sí solos no muestran.
+:::
+
 ## Distribución log-logística
 
 Similar a log-normal pero con función de supervivencia de forma cerrada.
@@ -707,6 +734,13 @@ h(t) &= \frac{\lambda \gamma t^{\gamma-1}}{1 + \lambda t^\gamma}
 loglog_fit <- survreg(Surv(time, status) ~ x, data = aml, dist = "loglogistic")
 summary(loglog_fit)
 ```
+
+**Cómo leer la salida**: estructuralmente es casi idéntica a log-normal (`Value` en escala log-tiempo, `Log(scale)` para la dispersión), pero su $S(t)$ tiene forma cerrada, lo que la hace más cómoda para calcular probabilidades de supervivencia a mano o en una hoja de cálculo.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Como en log-normal, cuando $\gamma > 1$ el riesgo sube y luego baja, útil para procesos con un "pico" de vulnerabilidad (p. ej., el primer año tras el alta hospitalaria por insuficiencia cardiaca). La particularidad clínicamente relevante de esta distribución es que la razón de *odds* de seguir vivo en el tiempo $t$ entre dos grupos se mantiene constante a lo largo de todo el seguimiento: es un modelo de **odds proporcionales**, el análogo en escala de odds a lo que Cox asume en escala de riesgos.
+:::
 
 ## Comparación de modelos
 
@@ -744,6 +778,11 @@ kable(comparacion, digits = 2, caption = "Comparación de modelos paramétricos"
 ```
 
 **Cómo leer la tabla AIC/BIC**: los tres criterios (AIC, BIC y log-verosimilitud) sirven para comparar modelos, anidados o no, pero no son medidas absolutas de bondad. El modelo con **menor** AIC (y menor BIC) es el que mejor equilibra ajuste y complejidad. BIC penaliza más los parámetros extra, así que tiende a elegir modelos más parsimoniosos. La regla práctica: si dos modelos difieren en AIC en más de 2–4 puntos, la diferencia se considera relevante; diferencias menores son un "empate" y conviene quedarse con el más simple.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Elegir entre exponencial, Weibull, log-normal o log-logística no es solo un ejercicio estadístico: cada forma implica una historia clínica distinta sobre cómo cambia el riesgo con el tiempo (constante, creciente, decreciente o en forma de campana). El AIC ayuda a descartar formas que claramente no encajan con los datos, pero la elección final también debería apoyarse en lo que se sabe de la enfermedad: si el riesgo quirúrgico temprano es un hecho clínico conocido, un modelo que no pueda representarlo (como la exponencial) es poco creíble aunque su AIC sea competitivo.
+:::
 
 ### Gráfico comparativo
 
@@ -915,6 +954,11 @@ summary(cox_strat)
 
 **Cómo leer el modelo estratificado**: al usar `strata(sex)`, R ya no estima un HR para el sexo (esa covariable "desaparece" de la tabla), porque cada sexo tiene su propia función de riesgo basal $h_{0j}(t)$. Esto es lo correcto cuando el sexo viola riesgos proporcionales: así no forzamos un HR constante que no existe, a costa de no poder resumir el efecto del sexo en una sola cifra.
 
+::: {.callout-tip}
+## Interpretación epidemiológica
+Estratificar es el equivalente estadístico de decir "comparemos manzanas con manzanas": si hombres y mujeres parten de un riesgo basal distinto y evolucionan de forma distinta en el tiempo, forzar un único HR para el sexo mezclaría dos historias clínicas diferentes en una sola cifra engañosa. El coste es que renunciamos a cuantificar el efecto del sexo, algo razonable cuando el objetivo es estimar bien el efecto de las *otras* variables (aquí edad y estado funcional) y el sexo es solo un factor de ajuste, no la pregunta de interés.
+:::
+
 ## Diagnóstico del modelo
 
 ### Verificación de riesgos proporcionales
@@ -948,6 +992,11 @@ Lectura humana: esto significa que la “multiplicación del riesgo” asociada 
 - estratificar,
 - o introducir no linealidades/splines,
 - o considerar modelos alternativos.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Un HR que no es constante en el tiempo suele tener una explicación clínica concreta, no solo estadística: un tratamiento quirúrgico puede reducir mucho el riesgo en los primeros meses (efecto fuerte y temprano) y perder fuerza después, o al revés, un fármaco puede tardar en mostrar beneficio y separarse de la curva control solo pasado un tiempo. Reportar un único HR "promedio" en estos casos puede ocultar justo la información que más le importa al clínico: *cuándo* es mayor el beneficio, no solo si existe.
+:::
 
 #### Gráficos log-log
 
@@ -1135,6 +1184,11 @@ legend("topleft",
 # Test de Gray
 print(cif_fit)
 ```
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Este es el escenario clásico en oncología geriátrica o en cardiología: un paciente mayor con cáncer puede morir por el cáncer o por una causa cardiovascular no relacionada, y ambos "compiten" por ser la primera causa observada. Ignorar la competencia y tratar las muertes por otra causa como censura **sobreestima** la incidencia del evento de interés (como si, tarde o temprano, todos fueran a morir de cáncer si vivieran lo suficiente). La CIF corrige esto: da la probabilidad real, en esa población, de morir por cáncer antes del tiempo $t$, que es la cifra que de verdad sirve para aconsejar a un paciente sobre su pronóstico específico.
+:::
 
 ### Modelo de subdistribución de Fine-Gray
 
