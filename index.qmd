@@ -1171,21 +1171,37 @@ Permite que las covariables cambien con el tiempo:
 
 $$h_i(t \mid \mathbf{X}_i(t)) = h_0(t) \exp(\boldsymbol{\beta}' \mathbf{X}_i(t))$$
 
+**Covariable vs. coeficiente variable**: no son lo mismo. Una *covariable* dependiente del tiempo cambia de **valor** (p. ej., un paciente inicia un tratamiento en el día 90); un *coeficiente* dependiente del tiempo cambia el **efecto** de una covariable fija (el HR de una cirugía es alto la primera semana y baja después). El ejemplo de abajo es del primer tipo, construido con `tmerge()` siguiendo `vignette("timedep", package = "survival")` [@therneau2000].
+
 ```{r td-covariates}
-# Ejemplo: efecto de tratamiento que cambia después de 6 meses
-lung$trt_after6 <- lung$time > 180
+# Covariable que SÍ cambia de valor: inicio de un tratamiento ficticio
+# en un día aleatorio dentro del seguimiento de cada paciente
+set.seed(1)
+lung_id <- lung
+lung_id$id <- seq_len(nrow(lung_id))
+lung_id$status01 <- lung_id$status - 1  # event() exige 0/1, no 1/2
+lung_id$trt_start <- ifelse(runif(nrow(lung_id)) < 0.4,
+                            round(runif(nrow(lung_id), 1, lung_id$time)), NA)
 
-# Formato tstart-tstop para covariables dependientes del tiempo
-lung_td <- survSplit(Surv(time, status) ~ ., 
-                     data = lung,
-                     cut = 180,
-                     episode = "interval")
+# tmerge() construye los intervalos (tstart, tstop] y evita
+# fabricarlos "a mano" (fuente típica de errores estructurales)
+base_td <- tmerge(lung_id, lung_id, id = id,
+                  evento = event(time, status01))
+lung_td <- tmerge(base_td, lung_id, id = id,
+                  trt = tdc(trt_start))
 
-# Modelo
-cox_td <- coxph(Surv(tstart, time, status) ~ age + sex + interval, 
-                data = lung_td)
+cox_td <- coxph(Surv(tstart, tstop, evento) ~ age + sex + trt, data = lung_td)
 summary(cox_td)
 ```
+
+**Cómo leer `trt`**: el HR de `trt` compara, en cada instante, a los pacientes que ya iniciaron tratamiento frente a los que aún no lo han hecho — no a "tratados desde el día 0" vs "no tratados", que sería **sesgo de tiempo inmortal**: para que un paciente cuente como `trt = 1`, antes tuvo que sobrevivir en riesgo como `trt = 0`. Si `trt` fuera un biomarcador medido en cada visita (no una exposición externa como un fármaco), este mismo `coxph` con `tmerge()` dejaría de ser válido por covariable endógena, y haría falta un *joint model* (`JMbayes2`).
+
+**Leyendo la salida numérica**: `trt` da `exp(coef) ≈ 2.43` (IC 95% 1.76-3.36, p < 0.001). Para un junior, la tentación es escribir "iniciar el tratamiento multiplica el riesgo de muerte por 2.4". Eso es engañoso en dos sentidos: (1) aquí `trt` es un tratamiento ficticio asignado al azar solo para ilustrar la mecánica de `tmerge()` — con datos reales ese HR > 1 podría reflejar **causalidad inversa** (se empieza tratamiento *porque* el paciente empeora clínicamente, no al revés) más que un efecto causal del tratamiento; (2) el HR es válido únicamente como comparación *dentro del seguimiento*, en cada instante, entre quien ya cambió de estado y quien no — no se puede usar para decir "el paciente tratado desde el día 0 vive menos".
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Esto es inferencia **etiológica**, no predictiva: el HR de `trt` sirve para argumentar una asociación (ajustada por edad y sexo) entre iniciar el tratamiento y el riesgo del evento, pero no permite predecir la supervivencia a 5 años de un paciente nuevo — habría que conocer de antemano si y cuándo iniciará tratamiento. Para predicción clínica, usar *landmarking* o modelos dinámicos.
+:::
 
 ### Términos de interacción
 
@@ -1197,6 +1213,15 @@ cox_int <- coxph(Surv(time, status) ~ age * sex + ph.ecog, data = lung)
 summary(cox_int)
 ```
 
+**Leyendo la salida numérica**: `age:sex` da `exp(coef) = 0.976` (IC 95% 0.939-1.013, p = 0.198). No hay evidencia de que el efecto de la edad difiera entre hombres y mujeres en esta muestra (227 pacientes, 164 eventos) — probablemente falta potencia para detectar una interacción, que casi siempre necesita bastante más muestra que el efecto principal. **Importante, y un error muy común en junior**: en `lung`, `sex` es numérica (1 = hombre, 2 = mujer), no un factor, y no está centrada. Con una interacción `age * sex` así codificada, el coeficiente "principal" de `age` (0.044) es el efecto de la edad **en `sex = 0`**, una categoría que no existe en los datos — es una extrapolación, no el efecto de la edad en los hombres. Para que los efectos principales sean interpretables hay que recodificar como factor (`sex = factor(sex, labels = c("Hombre","Mujer"))`) o centrar la variable continua antes de interactuar.
+
+**Leer `cox_td` y `cox_int` juntos**: responden a preguntas distintas que suelen confundirse. `cox_td` (covariable dependiente del tiempo) dice **cuándo** empieza a operar un riesgo (antes/después de iniciar `trt`), manteniendo fijo a quién se compara. `cox_int` (término `age * sex`) dice si el efecto de una covariable (edad) **difiere según el nivel de otra** (sexo) — modificación de efecto, no cambio temporal. El término `age:sex` es el HR adicional por año de edad en mujeres respecto a hombres: si su p-valor es pequeño, no basta con reportar un único HR de edad para toda la muestra.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Para un epidemiólogo, un IC o grupo demográfico puede diluir una asociación real si el efecto solo es fuerte en un subgrupo (interacción) o solo durante una ventana temporal concreta (covariable/coeficiente dependiente del tiempo). Antes de reportar un HR ajustado único, conviene descartar ambos: ¿el efecto es homogéneo entre hombres y mujeres (`age:sex`)?, ¿y es constante a lo largo del seguimiento (`cox.zph`, covariable dependiente del tiempo)? Ignorar cualquiera de los dos — y promediar igual — produce un HR "resumen" que no representa bien a ningún subgrupo ni a ningún momento del seguimiento.
+:::
+
 ### Términos no lineales (splines)
 
 Para capturar efectos no lineales:
@@ -1204,10 +1229,26 @@ Para capturar efectos no lineales:
 ```{r splines}
 # Efecto no lineal de edad usando splines
 library(splines)
-cox_spline <- coxph(Surv(time, status) ~ ns(age, df = 3) + sex + ph.ecog, 
+cox_spline <- coxph(Surv(time, status) ~ ns(age, df = 3) + sex + ph.ecog,
                     data = lung)
 summary(cox_spline)
 ```
+
+**Leyendo la salida numérica**: `summary()` da tres coeficientes (`ns(age, df = 3)1/2/3`) con sus propios `exp(coef)` y p-valores — y ese es precisamente el error habitual de un junior: **ningún coeficiente individual de un spline se interpreta por separado**. Son columnas de una base matemática sin significado clínico propio (no son "edad 60-70" ni nada parecido); solo tienen sentido **juntos**, como una curva. Interpretarlos uno a uno (p. ej. "el tercer término es significativo, p = 0.044, luego hay no linealidad") es un error de lectura, no una conclusión válida.
+
+Para decidir si merece la pena el spline frente al modelo lineal, se compara el ajuste global con un test de razón de verosimilitudes:
+
+```{r spline-vs-lineal}
+cox_lineal <- coxph(Surv(time, status) ~ age + sex + ph.ecog, data = lung)
+anova(cox_lineal, cox_spline)
+```
+
+Aquí el test da $\chi^2 = 2.49$ con 2 g.l. adicionales, p = 0.288: **no hay evidencia de que el efecto de la edad sea no lineal** en esta muestra — el modelo lineal (una sola cifra: `age` como HR por año) es defendible y preferible por parsimonia. Si el test hubiera sido significativo, el paso siguiente sería graficar la curva estimada (`termplot(cox_spline, term = 1, se = TRUE)` o `predict(cox_spline, type = "terms")`) para describir *la forma* del riesgo (p. ej., riesgo estable hasta los 60 años y creciente después), no para citar un HR puntual.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Un junior que ve "p = 0.044" en una de las tres columnas del spline y lo reporta como "la edad tiene un efecto no lineal significativo" está cometiendo el mismo error que mirar un solo nivel de una variable categórica con 4 niveles e ignorar el test ómnibus. La pregunta epidemiológica correcta es siempre **"¿mejora el ajuste global permitir no linealidad?"** (el `anova()` de arriba), nunca "¿es significativo este término de la base?". Y con 164 eventos y solo 3 covariables, añadir 2 grados de libertad extra para una forma funcional no es gratis: hay que tener eventos de sobra (regla práctica: ≥10-20 eventos por parámetro) o el spline puede sobreajustar ruido y producir una curva artificiosa.
+:::
 
 # Tópicos avanzados {#sec-avanzados}
 
