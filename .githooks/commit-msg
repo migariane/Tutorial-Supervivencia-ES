@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Blocks any commit whose message attributes authorship to an AI assistant
+# (Claude, Anthropic, ChatGPT, Copilot, Gemini, ...). This repo's commits and
+# contributors must reflect only human authorship.
+#
+# Install: ./scripts/install-hooks.sh (or: git config core.hooksPath .githooks)
+
+set -euo pipefail
+
+msg_file="$1"
+
+pattern='([Cc]o-[Aa]uthored-[Bb]y:.*([Cc]laude|[Aa]nthropic|GPT|[Cc]opilot|[Gg]emini)|[Gg]enerated[- ]with.*([Cc]laude|AI)|🤖.*[Gg]enerated)'
+
+if grep -E -q "$pattern" "$msg_file"; then
+  echo "ERROR: commit message attributes authorship to an AI assistant." >&2
+  echo "This project never credits AI tools as (co-)authors in commits." >&2
+  echo "Remove the offending line (e.g. 'Co-Authored-By: Claude ...') and retry." >&2
+  exit 1
+fi
