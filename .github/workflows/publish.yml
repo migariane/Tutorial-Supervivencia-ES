@@ -28,9 +28,10 @@ jobs:
 
       - name: Install R packages
         run: |
-          install.packages(c("survival", "survminer", "flexsurv", "KMsurv", 
+          install.packages(c("survival", "survminer", "flexsurv", "KMsurv",
                            "cmprsk", "rms", "ggplot2", "knitr", "rmarkdown",
-                           "dplyr", "mice", "glmnet", "forestplot"))
+                           "dplyr", "mice", "glmnet", "forestplot",
+                           "car", "multcomp"))
         shell: Rscript {0}
 
       - name: Setup Quarto

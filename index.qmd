@@ -1213,7 +1213,7 @@ cox_int <- coxph(Surv(time, status) ~ age * sex + ph.ecog, data = lung)
 summary(cox_int)
 ```
 
-**Leyendo la salida numérica**: `age:sex` da `exp(coef) = 0.976` (IC 95% 0.939-1.013, p = 0.198). No hay evidencia de que el efecto de la edad difiera entre hombres y mujeres en esta muestra (227 pacientes, 164 eventos) — probablemente falta potencia para detectar una interacción, que casi siempre necesita bastante más muestra que el efecto principal. **Importante, y un error muy común en junior**: en `lung`, `sex` es numérica (1 = hombre, 2 = mujer), no un factor, y no está centrada. Con una interacción `age * sex` así codificada, el coeficiente "principal" de `age` (0.044) es el efecto de la edad **en `sex = 0`**, una categoría que no existe en los datos — es una extrapolación, no el efecto de la edad en los hombres. Para que los efectos principales sean interpretables hay que recodificar como factor (`sex = factor(sex, labels = c("Hombre","Mujer"))`) o centrar la variable continua antes de interactuar.
+**Leyendo la salida numérica**: `age:sex` da `exp(coef) = 0.976` (IC 95% 0.934-1.019, p = 0.269). No hay evidencia de que el efecto de la edad difiera entre hombres y mujeres en esta muestra (`lung` tras `na.omit()`: 167 pacientes, 120 eventos) — probablemente falta potencia para detectar una interacción, que casi siempre necesita bastante más muestra que el efecto principal. **Importante, y un error muy común en junior**: en `lung`, `sex` es numérica (1 = hombre, 2 = mujer), no un factor, y no está centrada. Con una interacción `age * sex` así codificada, el coeficiente "principal" de `age` (0.041) es el efecto de la edad **en `sex = 0`**, una categoría que no existe en los datos — es una extrapolación, no el efecto de la edad en los hombres. Para que los efectos principales sean interpretables hay que recodificar como factor (`sex = factor(sex, labels = c("Hombre","Mujer"))`) o centrar la variable continua antes de interactuar.
 
 **Leer `cox_td` y `cox_int` juntos**: responden a preguntas distintas que suelen confundirse. `cox_td` (covariable dependiente del tiempo) dice **cuándo** empieza a operar un riesgo (antes/después de iniciar `trt`), manteniendo fijo a quién se compara. `cox_int` (término `age * sex`) dice si el efecto de una covariable (edad) **difiere según el nivel de otra** (sexo) — modificación de efecto, no cambio temporal. El término `age:sex` es el HR adicional por año de edad en mujeres respecto a hombres: si su p-valor es pequeño, no basta con reportar un único HR de edad para toda la muestra.
 
@@ -1224,7 +1224,7 @@ Para un epidemiólogo, un IC o grupo demográfico puede diluir una asociación r
 
 #### Versión corregida: factor + variable centrada
 
-Recodificamos `sex` como factor (hombre = referencia) y centramos `age` en su media muestral (62.4 años), para que los efectos principales dejen de ser una extrapolación a una categoría inexistente:
+Recodificamos `sex` como factor (hombre = referencia) y centramos `age` en su media muestral (62.6 años), para que los efectos principales dejen de ser una extrapolación a una categoría inexistente:
 
 ```{r interaccion-correcta}
 lung$sex_f <- factor(lung$sex, levels = c(1, 2), labels = c("Hombre", "Mujer"))
@@ -1234,19 +1234,44 @@ cox_int2 <- coxph(Surv(time, status) ~ age_c * sex_f + ph.ecog, data = lung)
 summary(cox_int2)
 ```
 
-**Qué cambia y qué no**: el término de interacción `age_c:sex_fMujer` es idéntico al `age:sex` del modelo anterior (HR = 0.976; IC 95% 0.939-1.013; p = 0.198) — la interacción **no depende** de cómo codifiquemos o centremos las variables, porque mide una diferencia de pendientes, que es invariante a desplazamientos lineales. Lo que sí cambia, y ahora es interpretable, son los efectos principales:
+**Qué cambia y qué no**: el término de interacción `age_c:sex_fMujer` es idéntico al `age:sex` del modelo anterior (HR = 0.976; IC 95% 0.934-1.019; p = 0.269) — la interacción **no depende** de cómo codifiquemos o centremos las variables, porque mide una diferencia de pendientes, que es invariante a desplazamientos lineales. Lo que sí cambia, y ahora es interpretable, son los efectos principales:
 
-- `age_c` = HR por año de edad **en hombres** (referencia), evaluado en la edad media de la muestra: 1.02 (IC 95% 1.00-1.04; p = 0.089).
-- `sex_fMujer` = HR mujer vs. hombre **a la edad media** (62.4 años): 0.58 (IC 95% 0.42-0.81; p = 0.001).
-- El HR por año de edad **en mujeres** no sale directo de la tabla; es la combinación lineal `age_c + age_c:sex_fMujer` (hay que sumar los dos coeficientes y propagar varianzas, p. ej. con `car::linearHypothesis()` o `multcomp::glht()`): 0.99 (IC 95% 0.97-1.03; p = 0.735).
+- `age_c` = HR por año de edad **en hombres** (referencia), evaluado en la edad media de la muestra: 1.02 (IC 95% 0.99-1.05; p = 0.222).
+- `sex_fMujer` = HR mujer vs. hombre **a la edad media** (62.6 años): 0.61 (IC 95% 0.41-0.90; p = 0.013).
+- El HR por año de edad **en mujeres** no sale directo de la tabla; es la combinación lineal `age_c + age_c:sex_fMujer` (hay que sumar los dos coeficientes y propagar varianzas, no basta con sumar los dos `exp(coef)`).
 
-**Plantilla para Métodos** (journal): *"Se centró la edad en su media muestral (62.4 años) y el sexo se codificó como variable indicadora (referencia: hombre). Se ajustó un modelo de Cox con un término de interacción edad×sexo para evaluar la modificación de efecto de la edad por sexo."*
+#### Cómo calcularlo en R: combinación lineal de coeficientes
 
-**Plantilla para Resultados**: *"El efecto de la edad sobre la mortalidad no difirió significativamente entre sexos (HR de interacción = 0.98 por año adicional en mujeres respecto a hombres; IC 95% 0.94-1.01; p = 0.198). El riesgo por año de edad fue de 1.02 (IC 95% 1.00-1.04; p = 0.089) en hombres y de 0.99 (IC 95% 0.97-1.03; p = 0.735) en mujeres, evaluados en la edad media de la cohorte (62.4 años). Las mujeres presentaron menor riesgo de muerte que los hombres a la edad media (HR = 0.58; IC 95% 0.42-0.81; p = 0.001), ajustado por estado funcional (ph.ecog)."*
+```{r hr-mujeres-combinacion}
+# Opción 1: car::linearHypothesis() -- test de la combinación lineal = 0
+library(car)
+linearHypothesis(cox_int2, "age_c + age_c:sex_fMujer = 0")
+
+# Opción 2: car::deltaMethod() -- HR + IC95% ya exponenciados
+deltaMethod(cox_int2, "exp(age_c + `age_c:sex_fMujer`)",
+            parameterNames = names(coef(cox_int2)))
+
+# Opción 3: multcomp::glht() -- igual que la 1, con intervalo de confianza directo
+library(multcomp)
+g_mujeres <- glht(cox_int2, linfct = "age_c + `age_c:sex_fMujer` = 0")
+summary(g_mujeres)
+exp(confint(g_mujeres)$confint)  # log-HR -> HR + IC95%
+```
+
+Las tres vías dan el mismo resultado (como debe ser: son formas distintas de calcular la misma combinación lineal y su error estándar vía el método delta): HR = 0.99 (IC 95% 0.96-1.03; p = 0.672). `linearHypothesis()` da el test (estadístico y p-valor, en escala log-HR); `deltaMethod()` es la vía más directa cuando lo que quieres es el HR y su IC95% ya exponenciados; `glht()` es útil si vas a probar **varias** combinaciones lineales a la vez y quieres que los IC95% se ajusten conjuntamente (*simultaneous confidence intervals*) para controlar el error tipo I global.
+
+::: {.callout-note}
+## Por qué no se puede sumar `exp(coef)` directamente
+Un error frecuente es calcular el HR en mujeres como `exp(coef)[age_c] * exp(coef)[age_c:sex_fMujer]` (multiplicar los HR tal cual aparecen en la tabla) en vez de `exp(coef[age_c] + coef[age_c:sex_fMujer])` sobre los log-HR. Aritméticamente da lo mismo (multiplicar HR = sumar log-HR), así que el punto estimado coincide — el problema real es el **error estándar**: la varianza de una suma de coeficientes no es la suma de sus varianzas por separado, hay que sumar también 2 veces la covarianza entre ambos (`vcov(cox_int2)["age_c", "age_c:sex_fMujer"]`). Ignorar la covarianza (p. ej., combinando a mano los dos IC95% de la tabla) da un intervalo de confianza incorrecto. Por eso se usa `linearHypothesis()`, `deltaMethod()` o `glht()`: los tres toman la matriz de varianzas-covarianzas completa del modelo (`vcov(cox_int2)`), no solo las varianzas marginales de cada fila.
+:::
+
+**Plantilla para Métodos** (journal): *"Se centró la edad en su media muestral (62.6 años) y el sexo se codificó como variable indicadora (referencia: hombre). Se ajustó un modelo de Cox con un término de interacción edad×sexo para evaluar la modificación de efecto de la edad por sexo. El riesgo por año de edad en mujeres se estimó mediante la combinación lineal de los coeficientes de edad y de la interacción edad×sexo, usando el método delta para la varianza (función `deltaMethod()` del paquete `car`)."*
+
+**Plantilla para Resultados**: *"El efecto de la edad sobre la mortalidad no difirió significativamente entre sexos (HR de interacción = 0.98 por año adicional en mujeres respecto a hombres; IC 95% 0.93-1.02; p = 0.269). El riesgo por año de edad fue de 1.02 (IC 95% 0.99-1.05; p = 0.222) en hombres y de 0.99 (IC 95% 0.96-1.03; p = 0.672) en mujeres, evaluados en la edad media de la cohorte (62.6 años). Las mujeres presentaron menor riesgo de muerte que los hombres a la edad media (HR = 0.61; IC 95% 0.41-0.90; p = 0.013), ajustado por estado funcional (ph.ecog)."*
 
 ::: {.callout-tip}
 ## Interpretación epidemiológica
-Nótese el orden correcto de lectura para un revisor: primero el **término de interacción** (¿hay modificación de efecto?, aquí no, p = 0.198) y solo después, si procede, los efectos estrato-específicos. Reportar los HR de hombres y mujeres por separado sin antes decir que la interacción no fue significativa es un error de presentación habitual: sugiere al lector que la diferencia (1.02 vs. 0.99) es real cuando el propio modelo dice que es compatible con el azar. La regla de oro para un journal: *la interacción decide si vale la pena desagregar; el valor del HR en cada estrato no decide por sí solo si hay o no modificación de efecto.*
+Nótese el orden correcto de lectura para un revisor: primero el **término de interacción** (¿hay modificación de efecto?, aquí no, p = 0.269) y solo después, si procede, los efectos estrato-específicos. Reportar los HR de hombres y mujeres por separado sin antes decir que la interacción no fue significativa es un error de presentación habitual: sugiere al lector que la diferencia (1.02 vs. 0.99) es real cuando el propio modelo dice que es compatible con el azar. La regla de oro para un journal: *la interacción decide si vale la pena desagregar; el valor del HR en cada estrato no decide por sí solo si hay o no modificación de efecto.*
 :::
 
 ### Términos no lineales (splines)
@@ -1270,11 +1295,11 @@ cox_lineal <- coxph(Surv(time, status) ~ age + sex + ph.ecog, data = lung)
 anova(cox_lineal, cox_spline)
 ```
 
-Aquí el test da $\chi^2 = 2.49$ con 2 g.l. adicionales, p = 0.288: **no hay evidencia de que el efecto de la edad sea no lineal** en esta muestra — el modelo lineal (una sola cifra: `age` como HR por año) es defendible y preferible por parsimonia. Si el test hubiera sido significativo, el paso siguiente sería graficar la curva estimada (`termplot(cox_spline, term = 1, se = TRUE)` o `predict(cox_spline, type = "terms")`) para describir *la forma* del riesgo (p. ej., riesgo estable hasta los 60 años y creciente después), no para citar un HR puntual.
+Aquí el test da $\chi^2 = 2.10$ con 2 g.l. adicionales, p = 0.349: **no hay evidencia de que el efecto de la edad sea no lineal** en esta muestra — el modelo lineal (una sola cifra: `age` como HR por año) es defendible y preferible por parsimonia. Si el test hubiera sido significativo, el paso siguiente sería graficar la curva estimada (`termplot(cox_spline, term = 1, se = TRUE)` o `predict(cox_spline, type = "terms")`) para describir *la forma* del riesgo (p. ej., riesgo estable hasta los 60 años y creciente después), no para citar un HR puntual.
 
 ::: {.callout-tip}
 ## Interpretación epidemiológica
-Un junior que ve "p = 0.044" en una de las tres columnas del spline y lo reporta como "la edad tiene un efecto no lineal significativo" está cometiendo el mismo error que mirar un solo nivel de una variable categórica con 4 niveles e ignorar el test ómnibus. La pregunta epidemiológica correcta es siempre **"¿mejora el ajuste global permitir no linealidad?"** (el `anova()` de arriba), nunca "¿es significativo este término de la base?". Y con 164 eventos y solo 3 covariables, añadir 2 grados de libertad extra para una forma funcional no es gratis: hay que tener eventos de sobra (regla práctica: ≥10-20 eventos por parámetro) o el spline puede sobreajustar ruido y producir una curva artificiosa.
+Un junior que ve "p = 0.044" en una de las tres columnas del spline y lo reporta como "la edad tiene un efecto no lineal significativo" está cometiendo el mismo error que mirar un solo nivel de una variable categórica con 4 niveles e ignorar el test ómnibus. La pregunta epidemiológica correcta es siempre **"¿mejora el ajuste global permitir no linealidad?"** (el `anova()` de arriba), nunca "¿es significativo este término de la base?". Y con 120 eventos y solo 3 covariables, añadir 2 grados de libertad extra para una forma funcional no es gratis: hay que tener eventos de sobra (regla práctica: ≥10-20 eventos por parámetro) o el spline puede sobreajustar ruido y producir una curva artificiosa.
 :::
 
 #### Ejemplo donde sí hay no linealidad: bilirrubina en cirrosis biliar primaria
@@ -1601,11 +1626,11 @@ cat("C-index medio (CV):", mean(c_indices), "\n")
 cat("Desviación estándar:", sd(c_indices), "\n")
 ```
 
-**Leyendo la salida numérica**: C-index medio en CV $\approx$ 0.64 (DE $\approx$ 0.10), muy cercano al C-index de 0.63-0.65 que vimos antes ajustando el modelo sobre toda la muestra. Esa cercanía es la buena noticia: el modelo no está discriminando bien solo porque se ajustó y evaluó sobre los mismos datos (sobreajuste), sino que mantiene una capacidad discriminativa similar en pacientes que no vio durante el ajuste.
+**Leyendo la salida numérica**: C-index medio en CV $\approx$ 0.62 (DE $\approx$ 0.09), muy cercano al C-index de 0.65 que vimos antes ajustando el modelo sobre toda la muestra. Esa cercanía es la buena noticia: el modelo no está discriminando bien solo porque se ajustó y evaluó sobre los mismos datos (sobreajuste), sino que mantiene una capacidad discriminativa similar en pacientes que no vio durante el ajuste.
 
 ::: {.callout-tip}
 ## Interpretación epidemiológica
-La pregunta que responde la validación cruzada no es "¿qué tan bueno es el modelo?" (eso ya lo dice el C-index en la muestra completa) sino **"¿es optimista la estimación del C-index por haberse calculado en los mismos datos que se usaron para ajustar el modelo?"**. Con solo 228 pacientes y 10 pliegues, cada pliegue de validación tiene ~23 pacientes — por eso la DE es relativamente alta (0.10) y algún pliegue puntual puede salir con C tan bajo como 0.53 o tan alto como 0.85 por puro azar de muestreo, sin que eso signifique que el modelo "funciona distinto" en ese subgrupo. Lo que importa para reportar en un journal es el promedio y su variabilidad, no el mejor o el peor pliegue, y declarar explícitamente que un C-index de validación muy por debajo del nominal (lo que casi pasó aquí por el error de signo) debe hacer sospechar primero un problema de codificación de la dirección del predictor antes que un fallo real del modelo.
+La pregunta que responde la validación cruzada no es "¿qué tan bueno es el modelo?" (eso ya lo dice el C-index en la muestra completa) sino **"¿es optimista la estimación del C-index por haberse calculado en los mismos datos que se usaron para ajustar el modelo?"**. Con solo 167 pacientes y 10 pliegues, cada pliegue de validación tiene ~17 pacientes — por eso la DE es relativamente alta (0.09) y algún pliegue puntual puede salir con C tan bajo como 0.47 o tan alto como 0.76 por puro azar de muestreo, sin que eso signifique que el modelo "funciona distinto" en ese subgrupo. Lo que importa para reportar en un journal es el promedio y su variabilidad, no el mejor o el peor pliegue, y declarar explícitamente que un C-index de validación muy por debajo del nominal (lo que casi pasó aquí por el error de signo) debe hacer sospechar primero un problema de codificación de la dirección del predictor antes que un fallo real del modelo.
 :::
 
 ### Calibración
@@ -1698,7 +1723,7 @@ summary(pred_surv, times = 730)
 
 ::: {.callout-tip}
 ## Interpretación epidemiológica
-Esta es la pregunta que un paciente formula de otra manera en consulta: "¿qué probabilidad tengo de seguir vivo dentro de un año?". Comparar las probabilidades a 1 y 2 años entre los cuatro perfiles (edad, sexo, estado funcional) permite explicar, en términos concretos, cuánto pesa cada factor en el pronóstico individual, sin necesidad de hablar de hazard ratios. Pero hay que ser prudente con la precisión aparente de cifras como "0.03" o "0.006": son extrapolaciones del modelo ajustado sobre 227 pacientes de un único ensayo, para una combinación de covariables que puede estar escasamente representada en los datos — la incertidumbre alrededor de esas probabilidades extremas es mayor de lo que una sola cifra puntual sugiere, y en la práctica conviene acompañarlas siempre de su intervalo de confianza (columnas adicionales de `summary(pred_surv, ...)`), no reportar solo el punto central.
+Esta es la pregunta que un paciente formula de otra manera en consulta: "¿qué probabilidad tengo de seguir vivo dentro de un año?". Comparar las probabilidades a 1 y 2 años entre los cuatro perfiles (edad, sexo, estado funcional) permite explicar, en términos concretos, cuánto pesa cada factor en el pronóstico individual, sin necesidad de hablar de hazard ratios. Pero hay que ser prudente con la precisión aparente de cifras como "0.03" o "0.006": son extrapolaciones del modelo ajustado sobre 167 pacientes de un único ensayo, para una combinación de covariables que puede estar escasamente representada en los datos — la incertidumbre alrededor de esas probabilidades extremas es mayor de lo que una sola cifra puntual sugiere, y en la práctica conviene acompañarlas siempre de su intervalo de confianza (columnas adicionales de `summary(pred_surv, ...)`), no reportar solo el punto central.
 :::
 
 ## Nomogramas
