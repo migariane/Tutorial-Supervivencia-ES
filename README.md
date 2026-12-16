@@ -1,7 +1,7 @@
 # Tutorial de Análisis de Supervivencia en R
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![DOI](https://zenodo.org/badge/1409055805.svg)](https://doi.org/10.5281/zenodo.23218107)
+[![DOI](https://zenodo.org/badge/1409055805.svg)](https://doi.org/10.5281/zenodo.23218108)
 
 ## Descripción
 
@@ -102,7 +102,7 @@ Las contribuciones son bienvenidas. Por favor:
 
 Si utilizas este material en tu investigación o docencia, por favor cita:
 
-> Luque-Fernández, M. A. (2026). *Tutorial de Análisis de Supervivencia en R*. Zenodo. https://doi.org/10.5281/zenodo.23218107
+> Luque-Fernández, M. A. (2026). *Tutorial de Análisis de Supervivencia en R*. Zenodo. https://doi.org/10.5281/zenodo.23218108
 
 En formato BibTeX:
 
@@ -112,13 +112,13 @@ En formato BibTeX:
   author       = {Luque-Fernández, Miguel Ángel},
   year         = {2026},
   note         = {Tutorial, Zenodo},
-  doi          = {10.5281/zenodo.23218107},
-  url          = {https://doi.org/10.5281/zenodo.23218107}
+  doi          = {10.5281/zenodo.23218108},
+  url          = {https://doi.org/10.5281/zenodo.23218108}
 }
 ```
 
 El registro completo del depósito (con todos los metadatos y versiones) está disponible en Zenodo:
-**https://doi.org/10.5281/zenodo.23218107**
+**https://doi.org/10.5281/zenodo.23218108**
 
 ## Enlaces relacionados
 

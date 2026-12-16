@@ -15,7 +15,7 @@ abstract: |
   paramétricos (Weibull, exponencial), con ejemplos prácticos implementados en R.
 keywords: [análisis de supervivencia, survival analysis, Kaplan-Meier, modelo de Cox, censura, riesgo proporcional, modelos paramétricos, bioestadística, epidemiología, tiempo hasta el evento, riesgos competitivos, R]
 lang: es
-doi: "10.5281/zenodo.23218107"
+doi: "10.5281/zenodo.23218108"
 citeproc: true
 ---
 
@@ -2139,7 +2139,7 @@ La elección del método depende de:
 
 Si este tutorial te resulta útil en tu docencia, investigación o práctica clínica, puedes citarlo así:
 
-> Luque-Fernández, M. A. (2026). *Tutorial de Análisis de Supervivencia en R*. Zenodo. https://doi.org/10.5281/zenodo.23218107
+> Luque-Fernández, M. A. (2026). *Tutorial de Análisis de Supervivencia en R*. Zenodo. https://doi.org/10.5281/zenodo.23218108
 
 En formato BibTeX:
 
@@ -2149,8 +2149,8 @@ En formato BibTeX:
   author       = {Luque-Fernández, Miguel Ángel},
   year         = {2026},
   note         = {Tutorial, Zenodo},
-  doi          = {10.5281/zenodo.23218107},
-  url          = {https://doi.org/10.5281/zenodo.23218107}
+  doi          = {10.5281/zenodo.23218108},
+  url          = {https://doi.org/10.5281/zenodo.23218108}
 }
 ```
 
@@ -2163,76 +2163,748 @@ Una versión en PDF de todo el tutorial, con el mismo contenido y referencias, e
 
 # Apéndice A: Código R completo {#sec-apendice-a}
 
+El siguiente bloque reproduce, en el mismo orden de ejecución, **todo** el código R usado a lo largo del tutorial — desde la configuración inicial hasta los dos casos de estudio finales. No se ejecuta aquí (`eval=FALSE`: cada fragmento ya se ejecutó en su sección correspondiente, con su propia salida y figuras); está pensado para copiar y correr de forma independiente, como script único y autocontenido.
+
 ```{r codigo-completo, eval=FALSE}
 # ============================================================
+# Código R completo del tutorial, en orden de ejecución
+# Generado a partir de index.qmd -- cada sección reproduce
+# exactamente el código de la sección correspondiente del documento
 # ============================================================
 
-# 1. INSTALACIÓN DE PAQUETES --------------------------------
-install.packages(c("survival", "survminer", "flexsurv", 
-                   "KMsurv", "cmprsk", "rms", "ggplot2"))
+# ---- Configuración del entorno ----
+# Fuerza un locale UTF-8: sin esto, bajo locale "C" (frecuente en CI/Docker),
+# R marca las cadenas acentuadas como de codificación "unknown" y el
+# dispositivo pdf() por defecto las dibuja como literales "<U+00F3>" en
+# títulos de gráficos base, captions de tablas y salida de consola.
+for (loc in c("en_US.UTF-8", "en_US.utf8", "C.UTF-8")) {
+  if (suppressWarnings(tryCatch({Sys.setlocale("LC_ALL", loc); TRUE},
+                                  error = function(e) FALSE))) break
+}
 
-# 2. CARGA DE LIBRERÍAS -------------------------------------
-library(survival)
-library(survminer)
-library(flexsurv)
-library(KMsurv)
-library(cmprsk)
-library(rms)
-library(ggplot2)
+# Paquetes necesarios
+library(survival)      # Análisis de supervivencia
+library(survminer)     # Visualización
+library(flexsurv)      # Modelos paramétricos flexibles
+library(KMsurv)        # Datasets de supervivencia
+library(ggplot2)       # Gráficos
+library(dplyr)         # Manipulación de datos
+library(knitr)         # Tablas
+library(rms)           # Regresión y modelización
+library(cmprsk)        # Riesgos competitivos
 
-# 3. ANÁLISIS NO PARAMÉTRICO --------------------------------
-# Datos de ejemplo
+# Configuración de gráficos
+theme_set(theme_minimal())
+
+# Formato de valor p "a la JAMA/NEJM/Lancet": sin cero inicial, redondeado a 3 decimales,
+# usado en los ejemplos de reporte de resultados a lo largo del tutorial
+fmt_p <- function(p) {
+  if (p < 0.001) return("<.001")
+  sub("^0", "", sprintf("%.3f", p))
+}
+
+# ---- El objeto `Surv()`: cómo R representa datos de supervivencia ----
+data(aml, package = "survival")
+Surv(aml$time, aml$status)
+
+# ---- Ejemplo: datos de leucemia ----
+# Cargar datos
 data(aml, package = "survival")
 
-# Kaplan-Meier
+# Asegurar consistencia del grupo (y evitar colapso a una sola curva)
+aml <- aml[!is.na(aml$x), ]
+aml$x <- factor(aml$x)
+
+# Crear objeto de supervivencia
 km_fit <- survfit(Surv(time, status) ~ x, data = aml)
+
+# Resumen
 summary(km_fit)
 
 # Gráfico
-ggsurvplot(km_fit, data = aml, pval = TRUE, conf.int = TRUE)
+n_strata <- length(km_fit$strata)
+legend_labs <- if (n_strata == 2) c("Mantenido", "No mantenido") else NULL
 
+ggsurvplot(
+  km_fit,
+  data = aml,
+  pval = TRUE,
+  conf.int = TRUE,
+  risk.table = TRUE,
+  xlab = "Tiempo (semanas)",
+  ylab = "Probabilidad de supervivencia",
+  title = "Curvas de Kaplan-Meier por grupo de tratamiento",
+  legend.title = "Grupo",
+  legend.labs = legend_labs,
+  ggtheme = theme_minimal()
+)
+
+# ---- Tiempo de supervivencia mediano ----
+# Calcular medianas
+print(km_fit, print.rmean = TRUE)
+
+# Tabla de medianas + IC95% por grupo, para citarlas en el texto
+tab_mediana <- summary(km_fit)$table
+fmt_ci <- function(lcl, ucl) {
+  ucl_txt <- if (is.na(ucl)) "no alcanzado" else round(ucl, 0)
+  paste0(round(lcl, 0), " a ", ucl_txt)
+}
+
+# ---- Test de log-rank ----
 # Test de log-rank
-survdiff(Surv(time, status) ~ x, data = aml)
+sd_logrank <- survdiff(Surv(time, status) ~ x, data = aml)
+sd_logrank
 
-# 4. MODELOS PARAMÉTRICOS -----------------------------------
-# Exponencial
-exp_fit <- survreg(Surv(time, status) ~ x, data = aml, 
-                   dist = "exponential")
+# Valor p del log-rank, para citarlo en el texto
+p_logrank <- 1 - pchisq(sd_logrank$chisq, length(sd_logrank$n) - 1)
+p_logrank_fmt <- fmt_p(p_logrank)
 
-# Weibull
-weib_fit <- survreg(Surv(time, status) ~ x, data = aml, 
-                    dist = "weibull")
+# ---- Test de Wilcoxon-Breslow-Gehan ----
+# Test de Wilcoxon
+survdiff(Surv(time, status) ~ x, data = aml, rho = 1)
 
-# Log-normal
-lognorm_fit <- survreg(Surv(time, status) ~ x, data = aml, 
-                       dist = "lognormal")
+# ---- Estimador de Nelson-Aalen ----
+# Estimador de Kaplan-Meier (muestra completa, sin estratificar)
+km_all <- survfit(Surv(time, status) ~ 1, data = aml)
 
+# Estimador de Nelson-Aalen (Fleming-Harrington)
+na_fit <- survfit(Surv(time, status) ~ 1, data = aml, type = "fh")
+
+# Comparación
+par(mfrow = c(1, 2))
+plot(km_all, conf.int = FALSE, main = "Kaplan-Meier", xlab = "Tiempo", ylab = "S(t)")
+plot(na_fit, conf.int = FALSE, main = "Nelson-Aalen", xlab = "Tiempo", ylab = "S(t)")
+
+# ---- Estimación ----
+# Ajuste exponencial
+exp_fit <- survreg(Surv(time, status) ~ x, data = aml, dist = "exponential")
+summary(exp_fit)
+
+# Extraer lambda (riesgo basal, para el grupo de referencia x=0)
+lambda_exp <- 1 / exp(coef(exp_fit)[1])
+cat("Lambda estimado:", lambda_exp, "\n")
+cat("Tiempo medio:", 1/lambda_exp, "\n")
+
+# Razón de tiempos (TR) del grupo "Nonmaintained" frente al de referencia "Maintained",
+# con su IC95% y valor p, para reportarla en formato de revista médica
+TR_exp <- unname(exp(coef(exp_fit)["xNonmaintained"]))
+TR_exp_ci <- unname(exp(confint(exp_fit)["xNonmaintained", ]))
+p_exp <- unname(summary(exp_fit)$table["xNonmaintained", "p"])
+cat("TR (Nonmaintained vs Maintained):", round(TR_exp, 2),
+    " IC95%:", round(TR_exp_ci, 2), " p =", round(p_exp, 3), "\n")
+
+p_exp_fmt <- fmt_p(p_exp)
+
+# Tiempos medianos predichos por grupo (propiedad AFT: su razón reproduce el TR)
+mediana_exp <- predict(exp_fit, newdata = data.frame(x = levels(aml$x)),
+                       type = "quantile", p = 0.5)
+names(mediana_exp) <- levels(aml$x)
+print(round(mediana_exp, 1))
+
+# ---- Parametrización alternativa ----
+# Ajuste Weibull
+weib_fit <- survreg(Surv(time, status) ~ x, data = aml, dist = "weibull")
+summary(weib_fit)
+
+# Extraer parámetros
+gamma_weib <- 1 / weib_fit$scale
+lambda_weib <- exp(-coef(weib_fit)[1] / weib_fit$scale)
+
+cat("Gamma (forma):", gamma_weib, "\n")
+cat("Lambda (escala):", lambda_weib, "\n")
+
+# Razón de tiempos (TR) del grupo "Nonmaintained" frente al de referencia "Maintained"
+TR_weib <- unname(exp(coef(weib_fit)["xNonmaintained"]))
+cat("TR (Nonmaintained vs Maintained):", round(TR_weib, 2), "\n")
+
+# Verificación gráfica: log-log plot
+# Si Weibull es apropiada, debe ser lineal
+km_all <- survfit(Surv(time, status) ~ 1, data = aml)
+ok <- km_all$surv > 0 & km_all$surv < 1
+plot(log(km_all$time[ok]), log(-log(km_all$surv[ok])),
+     xlab = "log(tiempo)", ylab = "log(-log(S(t)))",
+     main = "Diagnóstico Weibull: gráfico log-log")
+abline(lm(log(-log(km_all$surv[ok])) ~ log(km_all$time[ok])), col = "red")
+
+# ---- Funciones ----
+# Ajuste log-normal
+lognorm_fit <- survreg(Surv(time, status) ~ x, data = aml, dist = "lognormal")
+summary(lognorm_fit)
+
+# Ajuste log-logístico
+loglog_fit <- survreg(Surv(time, status) ~ x, data = aml, dist = "loglogistic")
+summary(loglog_fit)
+
+# ---- Criterios de información ----
 # Comparar modelos
-AIC(exp_fit, weib_fit, lognorm_fit)
+modelos <- list(
+  Exponencial = exp_fit,
+  Weibull = weib_fit,
+  LogNormal = lognorm_fit,
+  LogLogistic = loglog_fit
+)
 
-# 5. MODELO DE COX ------------------------------------------
+comparacion <- data.frame(
+  Modelo = names(modelos),
+  AIC = sapply(modelos, AIC),
+  BIC = sapply(modelos, BIC),
+  LogLik = sapply(modelos, logLik),
+  TR_x = sapply(modelos, function(m) unname(exp(coef(m)["xNonmaintained"]))),
+  p_x = sapply(modelos, function(m) unname(summary(m)$table["xNonmaintained", "p"]))
+)
+
+kable(comparacion, digits = c(0, 2, 2, 2, 2, 3),
+      col.names = c("Modelo", "AIC", "BIC", "Log-verosimilitud", "TR (x)", "p (x)"),
+      caption = "Comparación de modelos paramétricos, incluida la razón de tiempos (TR) del efecto de tratamiento bajo cada distribución")
+
+# ---- Gráfico comparativo ----
+# Grilla de tiempos (en el rango observado)
+times_grid <- seq(min(aml$time), max(aml$time), length.out = 100)
+
+# KM de referencia (población completa)
+km_ref <- survfit(Surv(time, status) ~ 1, data = aml)
+
+# Reajustamos los modelos paramétricos SIN covariante (población completa),
+# para compararlos de forma justa contra el KM global. Usar el intercepto de
+# los modelos con `~ x` representaría únicamente el grupo de referencia.
+fit_exp  <- survreg(Surv(time, status) ~ 1, data = aml, dist = "exponential")
+fit_weib <- survreg(Surv(time, status) ~ 1, data = aml, dist = "weibull")
+fit_ln   <- survreg(Surv(time, status) ~ 1, data = aml, dist = "lognormal")
+fit_ll   <- survreg(Surv(time, status) ~ 1, data = aml, dist = "loglogistic")
+
+# Exponencial: S(t) = exp(-lambda * t)
+l_exp  <- 1 / exp(coef(fit_exp)[1])
+S_exp  <- exp(-l_exp * times_grid)
+
+# Weibull: S(t) = exp(-lambda * t^gamma)
+g_w   <- 1 / fit_weib$scale
+l_w   <- exp(-coef(fit_weib)[1] / fit_weib$scale)
+S_weib <- exp(-l_w * times_grid^g_w)
+
+# Log-normal: S(t) = 1 - Phi((log t - mu)/sigma)
+mu_ln  <- coef(fit_ln)[1]
+sig_ln <- fit_ln$scale
+S_logn <- 1 - pnorm((log(times_grid) - mu_ln) / sig_ln)
+
+# Log-logística: S(t) = 1 / (1 + lambda * t^gamma)
+mu_ll  <- coef(fit_ll)[1]
+sig_ll <- fit_ll$scale
+g_ll   <- 1 / sig_ll
+l_ll   <- exp(-mu_ll / sig_ll)
+S_logl <- 1 / (1 + l_ll * times_grid^g_ll)
+
+# Curvas
+plot(km_ref, conf.int = FALSE, xlab = "Tiempo", ylab = "S(t)",
+     main = "Comparación de modelos", xlim = range(times_grid))
+lines(times_grid, S_exp,  col = "red",    lwd = 2)
+lines(times_grid, S_weib, col = "blue",   lwd = 2)
+lines(times_grid, S_logn, col = "green",  lwd = 2)
+lines(times_grid, S_logl, col = "purple", lwd = 2)
+
+legend("topright",
+       legend = c("Kaplan-Meier", "Exponencial", "Weibull", "Log-normal", "Log-logística"),
+       col = c("black", "red", "blue", "green", "purple"),
+       lty = 1,
+       lwd = c(1, 2, 2, 2, 2))
+
+# ---- Ejemplo: datos de cáncer de pulmón ----
+# Datos
 data(lung, package = "survival")
 lung <- na.omit(lung)
 
-# Ajuste
-cox_fit <- coxph(Surv(time, status) ~ age + sex + ph.ecog, 
+# Ajuste del modelo
+cox_fit <- coxph(Surv(time, status) ~ age + sex + ph.ecog + ph.karno +
+                   pat.karno + meal.cal + wt.loss,
                  data = lung)
+
 summary(cox_fit)
 
-# Diagnóstico
-cox.zph(cox_fit)
-plot(cox.zph(cox_fit))
+# HR + IC95% + p para ph.ecog, para citarlo en formato de revista médica
+s_cox <- summary(cox_fit)
+HR_ecog <- unname(s_cox$conf.int["ph.ecog", "exp(coef)"])
+HR_ecog_ci <- unname(s_cox$conf.int["ph.ecog", c("lower .95", "upper .95")])
+p_ecog <- unname(s_cox$coefficients["ph.ecog", "Pr(>|z|)"])
+p_ecog_fmt <- fmt_p(p_ecog)
 
-# 6. PREDICCIÓN ---------------------------------------------
-# Definir perfil
-nuevo_paciente <- data.frame(age = 60, sex = 1, ph.ecog = 1)
+# ---- Intervalos de confianza ----
+# IC para HR
+exp(confint(cox_fit))
 
-# Predecir
-pred <- survfit(cox_fit, newdata = nuevo_paciente)
-plot(pred)
+# ---- Estratificación ----
+# Modelo estratificado por sexo
+cox_strat <- coxph(Surv(time, status) ~ age + strata(sex) + ph.ecog,
+                   data = lung)
+summary(cox_strat)
 
-# Probabilidad a 1 año
-summary(pred, times = 365)
+# ---- Verificación de riesgos proporcionales ----
+# Test de riesgos proporcionales
+test_ph <- cox.zph(cox_fit)
+print(test_ph)
+
+# Gráfico
+par(mfrow = c(2, 2))
+plot(test_ph)
+
+km_sex <- survfit(Surv(time, status) ~ sex, data = lung)
+plot(km_sex, fun = "cloglog",
+     xlab = "log(Tiempo)", ylab = "log(-log(S(t)))",
+     main = "Verificación de riesgos proporcionales")
+legend("topleft", legend = c("Hombre", "Mujer"), col = 1:2, lty = 1)
+
+# ---- Residuos de martingale ----
+mart_res <- residuals(cox_fit, type = "martingale")
+
+plot(lung$age, mart_res,
+     xlab = "Edad", ylab = "Residuos de martingale",
+     main = "Verificación de forma funcional")
+lines(lowess(lung$age, mart_res), col = "red", lwd = 2)
+abline(h = 0, lty = 2)
+
+# ---- Residuos de deviance ----
+dev_res <- residuals(cox_fit, type = "deviance")
+
+plot(dev_res,
+     xlab = "Índice", ylab = "Residuos de deviance",
+     main = "Detección de observaciones atípicas")
+abline(h = c(-2, 0, 2), lty = c(2, 1, 2))
+
+# ---- Estadísticos de influencia ----
+dfb <- residuals(cox_fit, type = "dfbeta")
+
+par(mfrow = c(2, 2))
+for (j in 1:min(4, ncol(dfb))) {
+  plot(dfb[, j], ylab = paste("DFBETA", j),
+       main = colnames(dfb)[j])
+  abline(h = 0, lty = 2)
+}
+
+# ---- Covariables dependientes del tiempo ----
+# Covariable que SÍ cambia de valor: inicio de un tratamiento ficticio
+# en un día aleatorio dentro del seguimiento de cada paciente
+set.seed(1)
+lung_id <- lung
+lung_id$id <- seq_len(nrow(lung_id))
+lung_id$status01 <- lung_id$status - 1  # event() exige 0/1, no 1/2
+lung_id$trt_start <- ifelse(runif(nrow(lung_id)) < 0.4,
+                            round(runif(nrow(lung_id), 1, lung_id$time)), NA)
+
+# tmerge() construye los intervalos (tstart, tstop] y evita
+# fabricarlos "a mano" (fuente típica de errores estructurales)
+base_td <- tmerge(lung_id, lung_id, id = id,
+                  evento = event(time, status01))
+lung_td <- tmerge(base_td, lung_id, id = id,
+                  trt = tdc(trt_start))
+
+cox_td <- coxph(Surv(tstart, tstop, evento) ~ age + sex + trt, data = lung_td)
+summary(cox_td)
+
+# ---- Términos de interacción ----
+# Interacción entre edad y sexo
+cox_int <- coxph(Surv(time, status) ~ age * sex + ph.ecog, data = lung)
+summary(cox_int)
+
+lung$sex_f <- factor(lung$sex, levels = c(1, 2), labels = c("Hombre", "Mujer"))
+lung$age_c <- lung$age - mean(lung$age, na.rm = TRUE)
+
+cox_int2 <- coxph(Surv(time, status) ~ age_c * sex_f + ph.ecog, data = lung)
+summary(cox_int2)
+
+# Opción 1: car::linearHypothesis() -- test de la combinación lineal = 0
+library(car)
+linearHypothesis(cox_int2, "age_c + age_c:sex_fMujer = 0")
+
+# Opción 2: car::deltaMethod() -- HR + IC95% ya exponenciados
+deltaMethod(cox_int2, "exp(age_c + `age_c:sex_fMujer`)",
+            parameterNames = names(coef(cox_int2)))
+
+# Opción 3: multcomp::glht() -- igual que la 1, con intervalo de confianza directo
+library(multcomp)
+g_mujeres <- glht(cox_int2, linfct = "age_c + `age_c:sex_fMujer` = 0")
+summary(g_mujeres)
+exp(confint(g_mujeres)$confint)  # log-HR -> HR + IC95%
+
+# ---- Términos no lineales (splines) ----
+# Efecto no lineal de edad usando splines
+library(splines)
+cox_spline <- coxph(Surv(time, status) ~ ns(age, df = 3) + sex + ph.ecog,
+                    data = lung)
+summary(cox_spline)
+
+cox_lineal <- coxph(Surv(time, status) ~ age + sex + ph.ecog, data = lung)
+anova(cox_lineal, cox_spline)
+
+library(splines)
+data(pbc, package = "survival")
+pbc2 <- subset(pbc, !is.na(bili) & !is.na(age) & !is.na(albumin))
+pbc2$muerte <- as.numeric(pbc2$status == 2)  # 2 = muerte; 0/1 = censura (vivo/trasplante)
+
+cox_lineal_bili <- coxph(Surv(time, muerte) ~ bili + age + albumin, data = pbc2)
+cox_spline_bili <- coxph(Surv(time, muerte) ~ ns(bili, df = 3) + age + albumin, data = pbc2)
+anova(cox_lineal_bili, cox_spline_bili)
+
+# Curva de riesgo relativo (log HR) frente a la mediana de bilirrubina
+pred <- predict(cox_spline_bili, type = "terms", se.fit = TRUE)
+term_bili <- grep("bili", colnames(pred$fit), value = TRUE)
+
+ord    <- order(pbc2$bili)
+bili_o <- pbc2$bili[ord]
+fit_o  <- pred$fit[ord, term_bili]
+se_o   <- pred$se.fit[ord, term_bili]
+
+ref    <- which.min(abs(bili_o - median(pbc2$bili)))  # referencia: bilirrubina mediana
+fit_c  <- fit_o - fit_o[ref]
+hr     <- exp(fit_c)
+lo     <- exp(fit_c - 1.96 * se_o)
+hi     <- exp(fit_c + 1.96 * se_o)
+
+plot(bili_o, hr, type = "l", lwd = 2, col = "firebrick",
+     ylim = c(0, max(hi)),
+     xlab = "Bilirrubina (mg/dL)", ylab = "HR relativo (ref.: mediana)",
+     main = "Riesgo de mortalidad vs. bilirrubina (no lineal)")
+polygon(c(bili_o, rev(bili_o)), c(lo, rev(hi)),
+        col = adjustcolor("firebrick", alpha.f = 0.15), border = NA)
+abline(h = 1, lty = 2)
+abline(v = median(pbc2$bili), lty = 3)
+
+# ---- Test de Gray ----
+# Simular datos con riesgos competitivos
+set.seed(123)
+n <- 200
+tiempo <- rexp(n, 0.01)
+evento <- sample(0:2, n, replace = TRUE, prob = c(0.3, 0.4, 0.3))
+# 0 = censura, 1 = evento tipo 1, 2 = evento tipo 2
+grupo <- rbinom(n, 1, 0.5)
+
+datos_cr <- data.frame(tiempo, evento, grupo)
+
+# Estimar CIF
+cif_fit <- cuminc(ftime = datos_cr$tiempo,
+                  fstatus = datos_cr$evento,
+                  group = datos_cr$grupo)
+
+# Gráfico: color = grupo, tipo de línea = tipo de evento (consistentes con la leyenda)
+# cif_fit guarda las curvas en el orden "0 1","1 1","0 2","1 2" (grupo, evento),
+# por eso el color se recicla en bloques de 2 y el lty en pares, NO al revés
+col_curvas <- rep(c("steelblue", "firebrick"), 2)
+lty_curvas <- rep(1:2, each = 2)
+
+plot(cif_fit, lty = lty_curvas, color = col_curvas, lwd = 2,
+     xlab = "Tiempo", ylab = "Incidencia acumulada",
+     curvlab = c("Grupo 0 - Evento 1", "Grupo 1 - Evento 1",
+                 "Grupo 0 - Evento 2", "Grupo 1 - Evento 2"),
+     wh = c(0.05, 0.95))
+title("Funciones de incidencia acumulada por grupo")
+
+# Test de Gray
+print(cif_fit)
+
+# ---- Modelo de subdistribución de Fine-Gray ----
+# Modelo de Fine-Gray
+fg_fit <- crr(ftime = datos_cr$tiempo,
+              fstatus = datos_cr$evento,
+              cov1 = matrix(datos_cr$grupo, ncol = 1),
+              failcode = 1)
+
+summary(fg_fit)
+
+# ---- Causa-específico vs. subdistribución: comparación directa ----
+# Causa-específico (Cox estándar): los que sufren el evento 2 se censuran en el 1
+cox_cs <- coxph(Surv(tiempo, evento == 1) ~ grupo, data = datos_cr)
+summary(cox_cs)$conf.int
+
+# Subdistribución (Fine-Gray): ya ajustado arriba como fg_fit
+summary(fg_fit)$conf.int
+
+# ---- Modelos de fragilidad ----
+# Modelo de fragilidad gamma
+data(rats, package = "survival")
+
+frailty_fit <- coxph(Surv(time, status) ~ rx + frailty(litter),
+                     data = rats)
+summary(frailty_fit)
+
+# ---- Modelos para eventos recurrentes ----
+# Ejemplo con datos simulados de eventos recurrentes
+set.seed(123)
+datos_rec <- data.frame(
+  id = rep(1:50, each = 3),
+  evento = sample(0:1, 150, replace = TRUE),
+  tiempo = abs(rnorm(150, 10, 3)),
+  x1 = rep(rnorm(50), each = 3)
+)
+
+# Modelo Andersen-Gill
+ag_fit <- coxph(Surv(tiempo, evento) ~ x1 + cluster(id),
+                data = datos_rec)
+summary(ag_fit)
+
+# ---- Análisis de concordancia ----
+# Calcular C-index
+c_index <- concordance(cox_fit)
+print(c_index)
+
+# Usando paquete survival
+survConcordance(Surv(time, status) ~ predict(cox_fit), data = lung)
+
+# ---- Validación cruzada ----
+# Validación cruzada 10-fold
+set.seed(456)
+k <- 10
+folds <- sample(1:k, nrow(lung), replace = TRUE)
+
+c_indices <- numeric(k)
+for (i in 1:k) {
+  train <- lung[folds != i, ]
+  test <- lung[folds == i, ]
+
+  modelo <- coxph(Surv(time, status) ~ age + sex + ph.ecog, data = train)
+  pred <- predict(modelo, newdata = test)
+
+  # reverse = TRUE: para un predictor lineal de Cox, mayor valor = mayor riesgo
+  # = evento ANTES. Sin esto, concordance() con la interfaz de fórmula asume
+  # la convención contraria (mayor valor = mejor pronóstico) y el C-index sale
+  # invertido (p. ej., 0.36 en vez de 0.64) -- parece "peor que el azar" sin serlo.
+  c_indices[i] <- concordance(Surv(time, status) ~ pred, data = test, reverse = TRUE)$concordance
+}
+
+cat("C-index medio (CV):", mean(c_indices), "\n")
+cat("Desviación estándar:", sd(c_indices), "\n")
+
+# ---- Calibración ----
+# Gráfico de calibración
+library(rms)
+
+dd <- datadist(lung)
+options(datadist = "dd")
+
+cox_rms <- cph(Surv(time, status) ~ age + sex + ph.ecog,
+               data = lung, x = TRUE, y = TRUE, surv = TRUE, time.inc = 365)
+
+cal <- calibrate(cox_rms, u = 365, B = 50)
+plot(cal, main = "Gráfico de calibración")
+
+# ---- Predicción individual ----
+# Definir perfiles de pacientes
+perfiles <- data.frame(
+  age = c(50, 50, 70, 70),
+  sex = c(1, 2, 1, 2),
+  ph.ecog = c(0, 0, 2, 2),
+  ph.karno = c(100, 100, 100, 100),
+  pat.karno = c(100, 100, 100, 100),
+  meal.cal = c(1000, 1000, 1000, 1000),
+  wt.loss = c(0, 0, 0, 0)
+)
+
+# Predicciones
+pred_surv <- survfit(cox_fit, newdata = perfiles)
+
+# Gráfico
+plot(pred_surv, col = 1:4, lwd = 2,
+     xlab = "Tiempo (días)", ylab = "Probabilidad de supervivencia",
+     main = "Curvas de supervivencia predichas")
+legend("topright",
+       legend = c("50 años, Hombre, ECOG 0",
+                  "50 años, Mujer, ECOG 0",
+                  "70 años, Hombre, ECOG 2",
+                  "70 años, Mujer, ECOG 2"),
+       col = 1:4, lwd = 2)
+
+# ---- Probabilidades de supervivencia ----
+# Probabilidad de sobrevivir 1 año (365 días)
+summary(pred_surv, times = 365)
+
+# Probabilidad de sobrevivir 2 años
+summary(pred_surv, times = 730)
+
+# ---- Nomogramas ----
+library(rms)
+
+# Copia local con sexo como factor (no modificamos el data.frame global `lung`)
+lung_nom <- transform(lung, sex = factor(sex))
+
+dd <- datadist(lung_nom)
+options(datadist = "dd")
+
+# Modelo usando rms
+cox_nom <- cph(Surv(time, status) ~ age + sex + ph.ecog,
+               data = lung_nom, x = TRUE, y = TRUE, surv = TRUE, time.inc = 365)
+
+# Funciones de supervivencia a 1 y 2 años
+Sfun <- Survival(cox_nom)
+
+# Nomograma
+nom <- nomogram(
+  cox_nom,
+  fun = list(
+    function(lp) Sfun(365, lp),
+    function(lp) Sfun(730, lp)
+  ),
+  funlabel = c("S(1 año)", "S(2 años)")
+)
+plot(nom)
+
+# Perfiles de pacientes para predicción
+perfiles_nom <- data.frame(
+  age = c(40, 50, 60, 70, 80),
+  sex = factor(rep(1, 5), levels = levels(lung_nom$sex)),
+  ph.ecog = rep(1, 5)
+)
+
+survest_1yr <- survest(cox_nom, newdata = perfiles_nom, times = 365)
+survest_2yr <- survest(cox_nom, newdata = perfiles_nom, times = 730)
+
+pred_table <- data.frame(
+  Edad = perfiles_nom$age,
+  Sexo = "Masculino",
+  ECOG = perfiles_nom$ph.ecog,
+  `1 año` = round(as.numeric(survest_1yr$surv), 3),
+  `2 años` = round(as.numeric(survest_2yr$surv), 3)
+)
+
+print(kable(pred_table,
+      caption = "Probabilidades de supervivencia predichas según edad del paciente"))
+
+# ---- Imputación múltiple ----
+# Ejemplo de imputación múltiple con mice
+library(mice)
+
+# Crear valores faltantes artificiales
+lung_na <- lung
+lung_na$age[sample(1:nrow(lung_na), 20)] <- NA
+
+# Imputación múltiple
+imp <- mice(lung_na, m = 5, maxit = 10, seed = 123, printFlag = FALSE)
+
+# Ajustar modelo en cada conjunto imputado
+fit_imp <- with(imp, coxph(Surv(time, status) ~ age + sex + ph.ecog))
+
+# Combinar resultados
+pool_fit <- pool(fit_imp)
+summary(pool_fit)
+
+# ---- Método backward ----
+# Modelo completo
+full_model <- coxph(Surv(time, status) ~ age + sex + ph.ecog + ph.karno +
+                      pat.karno + meal.cal + wt.loss,
+                    data = lung)
+
+# Selección backward usando AIC
+step_model <- step(full_model, direction = "backward", trace = 0)
+summary(step_model)
+
+# ---- Regularización (LASSO) ----
+library(glmnet)
+
+# Preparar datos
+x <- model.matrix(~ age + sex + ph.ecog + ph.karno +
+                    pat.karno + meal.cal + wt.loss - 1, data = lung)
+y <- Surv(lung$time, lung$status)
+
+# LASSO
+lasso_fit <- cv.glmnet(x, y, family = "cox", alpha = 1)
+
+# Coeficientes
+coef(lasso_fit, s = "lambda.min")
+
+# Gráfico
+plot(lasso_fit)
+
+# ---- Tabla de resultados ----
+# Función para crear tabla de resultados
+crear_tabla <- function(modelo) {
+  coef_df <- data.frame(
+    Variable = names(coef(modelo)),
+    Coeficiente = coef(modelo),
+    HR = exp(coef(modelo)),
+    IC_inf = exp(confint(modelo)[, 1]),
+    IC_sup = exp(confint(modelo)[, 2]),
+    p_valor = summary(modelo)$coefficients[, "Pr(>|z|)"]
+  )
+  rownames(coef_df) <- NULL
+  return(coef_df)
+}
+
+tabla <- crear_tabla(cox_fit)
+kable(tabla, digits = 3,
+      caption = "Resultados del modelo de Cox: razones de riesgos (Hazard Ratios) e intervalos de confianza al 95%")
+
+# ---- Gráfico Forest Plot ----
+library(forestplot)
+
+# Extraer datos
+coefs <- coef(cox_fit)
+hrs <- exp(coefs)
+ci <- exp(confint(cox_fit))
+
+# Preparar datos
+tabletext <- cbind(
+  c("Variable", names(coefs)),
+  c("HR", sprintf("%.2f", hrs)),
+  c("95% IC", sprintf("(%.2f-%.2f)", ci[, 1], ci[, 2]))
+)
+
+# Forest plot
+forestplot(tabletext,
+           mean = c(NA, hrs),
+           lower = c(NA, ci[, 1]),
+           upper = c(NA, ci[, 2]),
+           xlog = TRUE,
+           xlab = "Razón de riesgos",
+           col = fpColors(box = "royalblue", line = "darkblue"))
+
+# ---- Caso 1: Trasplante de médula ósea ----
+# Datos simulados de trasplante
+set.seed(789)
+n_bmt <- 137
+bmt <- data.frame(
+  time = abs(rnorm(n_bmt, 500, 300)),
+  status = sample(0:1, n_bmt, replace = TRUE, prob = c(0.4, 0.6)),
+  age = rnorm(n_bmt, 35, 10),
+  donor = factor(sample(c("Relacionado", "No relacionado"), n_bmt, replace = TRUE)),
+  disease = factor(sample(c("AML", "ALL", "CML"), n_bmt, replace = TRUE))
+)
+
+# KM por tipo de donante
+km_bmt <- survfit(Surv(time, status) ~ donor, data = bmt)
+
+ggsurvplot(km_bmt, data = bmt,
+           pval = TRUE, conf.int = TRUE,
+           risk.table = TRUE,
+           xlab = "Días desde trasplante",
+           ylab = "Probabilidad de supervivencia",
+           title = "Supervivencia por tipo de donante",
+           ggtheme = theme_minimal())
+
+# Modelo multivariado
+cox_bmt <- coxph(Surv(time, status) ~ age + donor + disease, data = bmt)
+summary(cox_bmt)
+
+# ---- Caso 2: Cáncer de mama ----
+# Datos simulados de cáncer de mama con recaída
+set.seed(321)
+n_mama <- 200
+mama <- data.frame(
+  id = 1:n_mama,
+  time = abs(rnorm(n_mama, 1000, 400)),
+  status = sample(0:1, n_mama, replace = TRUE, prob = c(0.3, 0.7)),
+  age = rnorm(n_mama, 55, 12),
+  size = exp(rnorm(n_mama, log(2.5), 0.5)),
+  nodes = rpois(n_mama, 3),
+  grade = factor(sample(1:3, n_mama, replace = TRUE)),
+  er = factor(sample(c("Positivo", "Negativo"), n_mama, replace = TRUE, prob = c(0.7, 0.3)))
+)
+
+# Modelo de Cox
+cox_mama <- coxph(Surv(time, status) ~ age + size + nodes + grade + er,
+                  data = mama)
+summary(cox_mama)
+
+# Validación de riesgos proporcionales
+test_ph_mama <- cox.zph(cox_mama)
+print(test_ph_mama)
+
+# ---- Información de sesión (reproducibilidad) ----
+sessionInfo()
 ```
 
 # Apéndice B: Fórmulas matemáticas {#sec-apendice-b}
