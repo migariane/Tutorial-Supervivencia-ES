@@ -346,6 +346,46 @@ $$\hat{S}(t)^{\exp\left(\pm\, z_{\alpha/2}\, \dfrac{\widehat{\text{SE}}[\hat{S}(
 
 Este intervalo está siempre dentro de $[0,1]$ y es asimétrico, lo que refleja mejor la forma de la distribución muestral de $\hat{S}(t)$ en las colas.
 
+### El objeto `Surv()`: cómo R representa datos de supervivencia
+
+Antes del primer ejemplo con código, conviene detenerse en una pieza que aparecerá en **todas** las funciones de este tutorial (`survfit()`, `survdiff()`, `coxph()`, `survreg()`...): el objeto `Surv()`. R no puede tratar el tiempo hasta el evento como un simple número, porque ese número por sí solo no dice si el evento *ocurrió* o si el sujeto salió del estudio sin haberlo sufrido (censura). `Surv()` empaqueta ambas piezas —tiempo y estado— en un único objeto-respuesta que se coloca a la izquierda de la fórmula:
+
+```r
+Surv(time, status) ~ ...
+```
+
+**La codificación de `status`, la fuente de errores más común**: `Surv()` acepta tres convenciones y las autodetecta por los valores presentes, no por un argumento explícito:
+
+- **Lógico**: `TRUE`/`FALSE` (`TRUE` = ocurrió el evento).
+- **Numérico 0/1**: `0` = censura, `1` = evento. La convención más segura y explícita.
+- **Numérico 1/2** (herencia histórica de S-PLUS, pero todavía muy usada: así vienen `lung$status` o `aml$status` si se recodifican a mano): `1` = censura, `2` = evento.
+
+El peligro real no es elegir una u otra, sino **mezclar supuestos entre pasos**: funciones como `tmerge()`/`event()` (@sec-avanzados) asumen 0/1 y no 1/2, así que aplicar directamente una variable `status` codificada 1/2 ahí no da un error limpio — da un objeto `Surv` con muchos "eventos" mal marcados y p-valores que parecen razonables pero están mal. Es el mismo tipo de error de un dígito que vimos en la sección de covariables dependientes del tiempo: conviene mirar siempre `table(status)` antes de construir un `Surv()`, nunca asumir la codificación por el nombre de la columna.
+
+**Cómo se ve un objeto `Surv()` impreso**:
+
+```{r surv-object-demo}
+data(aml, package = "survival")
+Surv(aml$time, aml$status)
+```
+
+El signo `+` tras un valor marca una observación **censurada por la derecha** (el sujeto seguía vivo/libre de evento en ese tiempo, pero el seguimiento terminó ahí); un valor sin `+` es un evento observado. Esta es la representación interna que usan todas las demás funciones para distinguir "murió en el día 13" de "seguía vivo en el día 13 cuando se le perdió el seguimiento".
+
+**Más allá del caso simple `Surv(time, status)`** (censura por la derecha, un registro por sujeto — el caso por defecto y el más común), `Surv()` admite otras formas según el argumento `type`:
+
+| Forma | Uso | `type` |
+|---|---|---|
+| `Surv(time, status)` | Un registro por sujeto, censura por la derecha (el caso de este tutorial salvo que se indique otra cosa) | `"right"` (por defecto) |
+| `Surv(tstart, tstop, status)` | Formato *(tstart, tstop]* de proceso de conteo: varios registros por sujeto, para covariables dependientes del tiempo o eventos recurrentes (@sec-avanzados) | `"counting"` |
+| `Surv(time, status, type = "interval2")` con NA cuando no se conoce un extremo | Censura por la izquierda o por intervalo: solo se sabe que el evento ocurrió *en algún punto* entre dos visitas, no el día exacto | `"interval2"` |
+
+**Un requisito fácil de pasar por alto**: `time` (y `status`) no pueden tener `NA` en las filas que se usan — `coxph()`/`survfit()` eliminan automáticamente esas filas (vía `na.action`, por defecto `na.omit`), pero **solo de las variables que entran en la fórmula**, no de todo el `data.frame`. Si en algún punto del análisis se aplica `na.omit()` al `data.frame` completo (como se hace en @sec-cox para poder ajustar variables con más missingness), el número de sujetos que entra en *todos* los modelos posteriores queda fijado por esa limpieza, no por lo que cada modelo necesitaría estrictamente — una fuente real de discrepancias si no se documenta con cuidado qué `n` corresponde a qué paso.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Para un epidemiólogo, la pregunta "¿qué significa `status` en estos datos?" nunca se contesta mirando el nombre de la variable — se contesta con `table(status)` y la documentación del dataset. Confundir 1/2 con 0/1 no produce un error visible: produce un modelo que corre sin quejarse pero responde a una pregunta distinta de la que se cree estar haciendo (p. ej., invertir qué grupo es "el evento"). Es, con diferencia, el error más silencioso — y más fácil de evitar — de todo el flujo de trabajo en supervivencia.
+:::
+
 ### Ejemplo: datos de leucemia
 
 Utilizamos los datos clásicos de Freireich et al. [@freireich1963] sobre tiempos de remisión en leucemia aguda, que comparan dos grupos de tratamiento (quimioterapia mantenida frente a no mantenida).
