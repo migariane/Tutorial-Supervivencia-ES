@@ -132,4 +132,4 @@ Los datos utilizados en este tutorial son de dominio público o simulados para f
 
 ---
 
-**Última actualización**: Octubre 2026
+**Última actualización**: Diciembre 2026
