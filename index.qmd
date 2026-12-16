@@ -1222,6 +1222,33 @@ summary(cox_int)
 Para un epidemiólogo, un IC o grupo demográfico puede diluir una asociación real si el efecto solo es fuerte en un subgrupo (interacción) o solo durante una ventana temporal concreta (covariable/coeficiente dependiente del tiempo). Antes de reportar un HR ajustado único, conviene descartar ambos: ¿el efecto es homogéneo entre hombres y mujeres (`age:sex`)?, ¿y es constante a lo largo del seguimiento (`cox.zph`, covariable dependiente del tiempo)? Ignorar cualquiera de los dos — y promediar igual — produce un HR "resumen" que no representa bien a ningún subgrupo ni a ningún momento del seguimiento.
 :::
 
+#### Versión corregida: factor + variable centrada
+
+Recodificamos `sex` como factor (hombre = referencia) y centramos `age` en su media muestral (62.4 años), para que los efectos principales dejen de ser una extrapolación a una categoría inexistente:
+
+```{r interaccion-correcta}
+lung$sex_f <- factor(lung$sex, levels = c(1, 2), labels = c("Hombre", "Mujer"))
+lung$age_c <- lung$age - mean(lung$age, na.rm = TRUE)
+
+cox_int2 <- coxph(Surv(time, status) ~ age_c * sex_f + ph.ecog, data = lung)
+summary(cox_int2)
+```
+
+**Qué cambia y qué no**: el término de interacción `age_c:sex_fMujer` es idéntico al `age:sex` del modelo anterior (HR = 0.976; IC 95% 0.939-1.013; p = 0.198) — la interacción **no depende** de cómo codifiquemos o centremos las variables, porque mide una diferencia de pendientes, que es invariante a desplazamientos lineales. Lo que sí cambia, y ahora es interpretable, son los efectos principales:
+
+- `age_c` = HR por año de edad **en hombres** (referencia), evaluado en la edad media de la muestra: 1.02 (IC 95% 1.00-1.04; p = 0.089).
+- `sex_fMujer` = HR mujer vs. hombre **a la edad media** (62.4 años): 0.58 (IC 95% 0.42-0.81; p = 0.001).
+- El HR por año de edad **en mujeres** no sale directo de la tabla; es la combinación lineal `age_c + age_c:sex_fMujer` (hay que sumar los dos coeficientes y propagar varianzas, p. ej. con `car::linearHypothesis()` o `multcomp::glht()`): 0.99 (IC 95% 0.97-1.03; p = 0.735).
+
+**Plantilla para Métodos** (journal): *"Se centró la edad en su media muestral (62.4 años) y el sexo se codificó como variable indicadora (referencia: hombre). Se ajustó un modelo de Cox con un término de interacción edad×sexo para evaluar la modificación de efecto de la edad por sexo."*
+
+**Plantilla para Resultados**: *"El efecto de la edad sobre la mortalidad no difirió significativamente entre sexos (HR de interacción = 0.98 por año adicional en mujeres respecto a hombres; IC 95% 0.94-1.01; p = 0.198). El riesgo por año de edad fue de 1.02 (IC 95% 1.00-1.04; p = 0.089) en hombres y de 0.99 (IC 95% 0.97-1.03; p = 0.735) en mujeres, evaluados en la edad media de la cohorte (62.4 años). Las mujeres presentaron menor riesgo de muerte que los hombres a la edad media (HR = 0.58; IC 95% 0.42-0.81; p = 0.001), ajustado por estado funcional (ph.ecog)."*
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Nótese el orden correcto de lectura para un revisor: primero el **término de interacción** (¿hay modificación de efecto?, aquí no, p = 0.198) y solo después, si procede, los efectos estrato-específicos. Reportar los HR de hombres y mujeres por separado sin antes decir que la interacción no fue significativa es un error de presentación habitual: sugiere al lector que la diferencia (1.02 vs. 0.99) es real cuando el propio modelo dice que es compatible con el azar. La regla de oro para un journal: *la interacción decide si vale la pena desagregar; el valor del HR en cada estrato no decide por sí solo si hay o no modificación de efecto.*
+:::
+
 ### Términos no lineales (splines)
 
 Para capturar efectos no lineales:
@@ -1248,6 +1275,55 @@ Aquí el test da $\chi^2 = 2.49$ con 2 g.l. adicionales, p = 0.288: **no hay evi
 ::: {.callout-tip}
 ## Interpretación epidemiológica
 Un junior que ve "p = 0.044" en una de las tres columnas del spline y lo reporta como "la edad tiene un efecto no lineal significativo" está cometiendo el mismo error que mirar un solo nivel de una variable categórica con 4 niveles e ignorar el test ómnibus. La pregunta epidemiológica correcta es siempre **"¿mejora el ajuste global permitir no linealidad?"** (el `anova()` de arriba), nunca "¿es significativo este término de la base?". Y con 164 eventos y solo 3 covariables, añadir 2 grados de libertad extra para una forma funcional no es gratis: hay que tener eventos de sobra (regla práctica: ≥10-20 eventos por parámetro) o el spline puede sobreajustar ruido y producir una curva artificiosa.
+:::
+
+#### Ejemplo donde sí hay no linealidad: bilirrubina en cirrosis biliar primaria
+
+El ejemplo anterior (edad en `lung`) da un `anova()` no significativo a propósito: sirve para enseñar a leerlo, pero no ilustra *para qué* se usa un spline en la práctica. Un caso clásico donde la no linealidad es real y clínicamente conocida es la **bilirrubina** como predictor de mortalidad en cirrosis biliar primaria (datos `pbc`, el mismo paquete `survival`): clínicamente, el riesgo no sube igual por cada mg/dL — se mantiene bajo y plano mientras la función hepática es casi normal, y se dispara en el rango alto (insuficiencia hepática franca).
+
+```{r splines-pbc}
+#| label: fig-splines-pbc
+#| fig-cap: "Curva de riesgo (log HR) de la bilirrubina, no lineal y relativa a la mediana"
+
+library(splines)
+data(pbc, package = "survival")
+pbc2 <- subset(pbc, !is.na(bili) & !is.na(age) & !is.na(albumin))
+pbc2$muerte <- as.numeric(pbc2$status == 2)  # 2 = muerte; 0/1 = censura (vivo/trasplante)
+
+cox_lineal_bili <- coxph(Surv(time, muerte) ~ bili + age + albumin, data = pbc2)
+cox_spline_bili <- coxph(Surv(time, muerte) ~ ns(bili, df = 3) + age + albumin, data = pbc2)
+anova(cox_lineal_bili, cox_spline_bili)
+
+# Curva de riesgo relativo (log HR) frente a la mediana de bilirrubina
+pred <- predict(cox_spline_bili, type = "terms", se.fit = TRUE)
+term_bili <- grep("bili", colnames(pred$fit), value = TRUE)
+
+ord    <- order(pbc2$bili)
+bili_o <- pbc2$bili[ord]
+fit_o  <- pred$fit[ord, term_bili]
+se_o   <- pred$se.fit[ord, term_bili]
+
+ref    <- which.min(abs(bili_o - median(pbc2$bili)))  # referencia: bilirrubina mediana
+fit_c  <- fit_o - fit_o[ref]
+hr     <- exp(fit_c)
+lo     <- exp(fit_c - 1.96 * se_o)
+hi     <- exp(fit_c + 1.96 * se_o)
+
+plot(bili_o, hr, type = "l", lwd = 2, col = "firebrick",
+     ylim = c(0, max(hi)),
+     xlab = "Bilirrubina (mg/dL)", ylab = "HR relativo (ref.: mediana)",
+     main = "Riesgo de mortalidad vs. bilirrubina (no lineal)")
+polygon(c(bili_o, rev(bili_o)), c(lo, rev(hi)),
+        col = adjustcolor("firebrick", alpha.f = 0.15), border = NA)
+abline(h = 1, lty = 2)
+abline(v = median(pbc2$bili), lty = 3)
+```
+
+**Cómo leer este resultado**: el `anova()` da $\chi^2 \approx 49.9$ con 2 g.l., p < 0.001 — aquí sí hay evidencia clara de no linealidad, y el modelo lineal (un único HR por mg/dL) sería un resumen engañoso. La curva (relativa a la bilirrubina mediana de la cohorte) muestra la forma real: riesgo prácticamente plano en el rango bajo-moderado y una subida muy pronunciada a partir de valores altos — compatible con el umbral clínico conocido de descompensación hepática. Esto es justo lo que un HR lineal único no puede comunicar: no hay "un" HR por mg/dL, el riesgo que aporta pasar de 1 a 2 mg/dL es muy distinto del que aporta pasar de 10 a 11.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Comparar este ejemplo con el de la edad en `lung` es la lección completa: el spline no es "más sofisticado, luego mejor" — es una herramienta para cuando hay motivo biológico o clínico para sospechar un umbral o una relación no monótona (aquí, insuficiencia hepática), y el ajuste global lo confirma. Cuando el `anova()` no es significativo (edad en `lung`), insistir en el spline solo añade ruido e incertidumbre sin ganancia informativa. La decisión de usar spline no debe basarse en la forma de la variable (continua = "pues igual no es lineal") sino en evidencia estadística (el LRT) combinada con conocimiento de dominio.
 :::
 
 # Tópicos avanzados {#sec-avanzados}
@@ -1296,22 +1372,28 @@ grupo <- rbinom(n, 1, 0.5)
 datos_cr <- data.frame(tiempo, evento, grupo)
 
 # Estimar CIF
-cif_fit <- cuminc(ftime = datos_cr$tiempo, 
+cif_fit <- cuminc(ftime = datos_cr$tiempo,
                   fstatus = datos_cr$evento,
                   group = datos_cr$grupo)
 
-# Gráfico
-plot(cif_fit, lty = 1:2, col = 1:2,
+# Gráfico: color = grupo, tipo de línea = tipo de evento (consistentes con la leyenda)
+# cif_fit guarda las curvas en el orden "0 1","1 1","0 2","1 2" (grupo, evento),
+# por eso el color se recicla en bloques de 2 y el lty en pares, NO al revés
+col_curvas <- rep(c("steelblue", "firebrick"), 2)
+lty_curvas <- rep(1:2, each = 2)
+
+plot(cif_fit, lty = lty_curvas, color = col_curvas, lwd = 2,
      xlab = "Tiempo", ylab = "Incidencia acumulada",
-     main = "Funciones de incidencia acumulada por grupo")
-legend("topleft", 
-       legend = c("Grupo 0, Evento 1", "Grupo 0, Evento 2",
-                  "Grupo 1, Evento 1", "Grupo 1, Evento 2"),
-       lty = rep(1:2, 2), col = rep(1:2, each = 2))
+     curvlab = c("Grupo 0 - Evento 1", "Grupo 1 - Evento 1",
+                 "Grupo 0 - Evento 2", "Grupo 1 - Evento 2"),
+     wh = c(0.05, 0.95))
+title("Funciones de incidencia acumulada por grupo")
 
 # Test de Gray
 print(cif_fit)
 ```
+
+**Cómo leer la figura**: el color distingue el grupo (azul = grupo 0, rojo = grupo 1) y el tipo de línea distingue el evento (continua = evento 1, discontinua = evento 2) — así se puede comparar tanto "¿quién tiene más incidencia del evento 1?" (mismo tipo de línea, distinto color) como "¿compite mucho el evento 2 con el 1 dentro del mismo grupo?" (mismo color, distinto tipo de línea). El test de Gray impreso (`cif_fit`) da un $\chi^2$ y un p-valor por cada tipo de evento, comparando las CIF entre grupos para ese evento específicamente.
 
 ::: {.callout-tip}
 ## Interpretación epidemiológica
@@ -1340,6 +1422,42 @@ summary(fg_fit)
 
 **Cómo leer la salida de `crr`**: `coef` es el efecto sobre el riesgo de subdistribución (log-HR de Fine-Gray), `exp(coef)` su HR, y `se`/`z`/`p-value` el error estándar y el test de Wald. Un `exp(coef) > 1` indica que el grupo (o covariable) se asocia con mayor **incidencia acumulada** del evento tipo 1. Recuerda que este HR no es el mismo que el del Cox causa-específico: aquí responde a la pregunta predictiva sobre la CIF.
 
+### Causa-específico vs. subdistribución: comparación directa
+
+El mismo `grupo`, estimado con los dos modelos sobre los mismos datos, da HR distintos:
+
+```{r cs-vs-fg}
+# Causa-específico (Cox estándar): los que sufren el evento 2 se censuran en el 1
+cox_cs <- coxph(Surv(tiempo, evento == 1) ~ grupo, data = datos_cr)
+summary(cox_cs)$conf.int
+
+# Subdistribución (Fine-Gray): ya ajustado arriba como fg_fit
+summary(fg_fit)$conf.int
+```
+
+Causa-específico: HR $\approx$ 0.963 (IC 95% 0.64-1.46). Subdistribución (Fine-Gray): HR $\approx$ 0.847 (IC 95% 0.57-1.27). Ninguno es significativo aquí (datos simulados sin efecto real), pero **la magnitud y hasta el sentido pueden divergir** entre ambos aunque se ajusten sobre el mismo conjunto de datos — no es un error, es que responden preguntas distintas (@sec-competitivos).
+
+### ¿"Riesgos independientes" o "riesgos condicionados"? Un malentendido frecuente
+
+Es habitual que un junior piense que el modelo de Fine-Gray (o el test de Gray) **asume independencia entre los riesgos competitivos** — es exactamente al revés. La necesidad de CIF, test de Gray y Fine-Gray surge **porque** los riesgos compiten y están relacionados: si alguien muere por causa cardiovascular, deja de estar en riesgo de morir por cáncer, y eso es una dependencia estructural que el análisis debe reflejar, no asumir fuera.
+
+Lo que *sí* debe sostenerse — igual que en cualquier análisis de supervivencia, con o sin riesgos competitivos — es la **censura no informativa** por pérdida de seguimiento (el motivo por el que alguien sale del estudio antes de tiempo, sin experimentar ningún evento, no debe estar relacionado con su riesgo futuro). Eso es un supuesto sobre la *censura administrativa*, no sobre la relación entre los eventos tipo 1 y tipo 2.
+
+**Cuándo usar cada enfoque**:
+
+| Pregunta | Modelo | Supuesto clave |
+|---|---|---|
+| ¿Cuál es la tasa de este evento entre quienes siguen libres de *cualquier* evento? (etiología) | Cox causa-específico | Censura no informativa de los eventos competidores (trata el evento 2 como censura para el evento 1) |
+| ¿Cuál es la probabilidad acumulada real de este evento, en presencia de competidores? (predicción, riesgo absoluto) | CIF / Fine-Gray | Censura administrativa no informativa; **no** independencia entre eventos 1 y 2 |
+| ¿Difiere la CIF entre grupos? | Test de Gray | Igual que Fine-Gray |
+
+Usar Cox causa-específico y luego convertir su supervivencia $\exp(-H(t))$ directamente en "probabilidad del evento" **sí** requiere asumir, implícita e incorrectamente, que el evento competidor no existiera (censura independiente de los riesgos competitivos) — ese es el error clásico que sobreestima la incidencia (ver recuadro anterior), no un supuesto de Fine-Gray.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Si además el riesgo relativo del evento competidor **cambia con el tiempo** respecto al tratamiento o exposición de interés (p. ej., un fármaco que reduce la mortalidad por cáncer pero aumenta progresivamente la mortalidad cardiovascular a medida que el paciente envejece bajo tratamiento), ni el Cox causa-específico ni Fine-Gray "ordinarios" alcanzan para una pregunta causal: hace falta modelar explícitamente la dinámica conjunta de los riesgos en el tiempo con métodos de **inferencia causal para riesgos competitivos dependientes del tiempo** — *separable effects* [@stensrud2022], *g-formula* para CIF, o *marginal structural models* con ponderación por competidores — que permiten preguntar "¿qué pasaría con el riesgo de cáncer si pudiéramos eliminar o fijar el riesgo cardiovascular?" en lugar de limitarse a describir la CIF observada.
+:::
+
 ## Modelos de fragilidad {#sec-fragilidad}
 
 Los **modelos de fragilidad** [@vaupel1979] introducen heterogeneidad no observada mediante un efecto aleatorio:
@@ -1365,6 +1483,13 @@ summary(frailty_fit)
 
 **Cómo leer la salida**: además del coeficiente de `rx`, verás la varianza estimada de la fragilidad (el término `frailty(litter)` con su propia sección). Si esa varianza es claramente mayor que cero, hay heterogeneidad entre camadas (litters) que el efecto fijo no explica; si fuera despreciable, la fragilidad no aporta y bastaría un Cox ordinario.
 
+**Leyendo la salida numérica**: `rx` da `exp(coef) = 2.07` (IC 95% 1.11-3.86, p = 0.022) — la intervención (`rx`) se asocia con el doble de riesgo de tumor, ajustado por el agrupamiento en camadas. El término `frailty(litter)` da $\chi^2 = 63.05$ con 47.67 g.l. (los g.l. de una fragilidad gamma no son enteros: reflejan cuánta "flexibilidad extra" aporta el efecto aleatorio) y p = 0.067: evidencia **límite**, ni claramente nula ni claramente fuerte, de que las ratas de la misma camada se parecen entre sí en su riesgo más allá de lo que explica `rx`. La varianza estimada de la fragilidad es 2.02 — apreciable, no despreciable.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Para un epidemiólogo, el valor de reportar la fragilidad aquí no es "ganar significación" sino **proteger la inferencia sobre `rx`**: si las camadas comparten un riesgo basal no medido (genética, posición en el útero, entorno) y se ignora, el modelo trata observaciones correlacionadas como si fueran independientes, y los errores estándar de `rx` quedan artificialmente pequeños (igual que analizar alumnos de la misma clase o pacientes del mismo hospital sin ajustar por el *cluster*). Aquí la varianza de fragilidad (2.02) sugiere que merece la pena mantener el ajuste aunque su test sea límite (p = 0.067): es más prudente reportar el HR de `rx` ajustado por fragilidad que el de un Cox simple que ignore la estructura por camadas, sobre todo en datos preclínicos donde el diseño por camadas es la norma, no la excepción.
+:::
+
 ## Eventos recurrentes
 
 Para sujetos que pueden experimentar el evento múltiples veces (p. ej., hospitalizaciones, infecciones). Cada sujeto puede contribuir con varios intervalos de riesgo.
@@ -1387,6 +1512,7 @@ La elección entre AG, PWP y WLW depende de si el interés está en el **tiempo 
 
 ```{r recurrentes}
 # Ejemplo con datos simulados de eventos recurrentes
+set.seed(123)
 datos_rec <- data.frame(
   id = rep(1:50, each = 3),
   evento = sample(0:1, 150, replace = TRUE),
@@ -1395,12 +1521,19 @@ datos_rec <- data.frame(
 )
 
 # Modelo Andersen-Gill
-ag_fit <- coxph(Surv(tiempo, evento) ~ x1 + cluster(id), 
+ag_fit <- coxph(Surv(tiempo, evento) ~ x1 + cluster(id),
                 data = datos_rec)
 summary(ag_fit)
 ```
 
 **Cómo leer la salida**: el modelo Andersen-Gill ajusta todos los intervalos como si fueran independientes, pero `cluster(id)` corrige los errores estándar (robustos, tipo *sandwich*) por la correlación dentro del mismo sujeto. Los `coef` se interpretan igual que en Cox (log-HR), pero ahora describen el efecto sobre la **tasa de recurrencia** (intensidad), no sobre un único evento.
+
+**Leyendo la salida numérica**: `x1` da `exp(coef) = 0.82` (IC 95% 0.63-1.07, p = 0.139) — sin evidencia, en este ejemplo simulado, de asociación con la tasa de recurrencia. Fíjate en las dos columnas de error estándar: `se(coef) = 0.128` (la ingenua, como si cada fila fuera un sujeto distinto) frente a `robust se = 0.134` (la correcta, tras `cluster(id)`). Aquí la diferencia es modesta (~5%), pero en datos reales con recurrencias muy agrupadas en pocos sujetos (algunos con 10 hospitalizaciones, otros con 0) la inflación puede ser mucho mayor — y usar la `se(coef)` ingenua da intervalos de confianza falsamente estrechos.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+La pregunta epidemiológica que responde un modelo de eventos recurrentes no es "¿quién muere/se complica antes?" (eso es Cox de un solo evento) sino **"¿quién acumula más episodios por unidad de tiempo en riesgo?"** — p. ej., tasa de reingresos hospitalarios o de crisis asmáticas. Omitir `cluster(id)` (o el equivalente *frailty*) en estos datos es un error de manual: cada sujeto aporta varias filas que no son independientes entre sí (el mismo paciente propenso a recaídas tendrá varias, correlacionadas por factores no medidos), así que ignorarlo produce el mismo problema de errores estándar artificialmente pequeños que ignorar las camadas en el ejemplo de fragilidad anterior. La elección entre Andersen-Gill, PWP y WLW (tabla de arriba) también es una decisión epidemiológica, no solo técnica: AG trata "la tercera hospitalización" igual que la primera (razonable si no hay efecto de orden), PWP asume que el riesgo de la recaída $k$ solo aplica tras la $k-1$ (razonable si hay un patrón de severidad creciente), y WLW trata cada número de evento como un resultado marginal distinto (útil si "la primera vez" y "la quinta vez" son clínicamente preguntas distintas).
+:::
 
 ## Análisis de concordancia
 
@@ -1453,16 +1586,27 @@ c_indices <- numeric(k)
 for (i in 1:k) {
   train <- lung[folds != i, ]
   test <- lung[folds == i, ]
-  
+
   modelo <- coxph(Surv(time, status) ~ age + sex + ph.ecog, data = train)
   pred <- predict(modelo, newdata = test)
-  
-  c_indices[i] <- concordance(Surv(time, status) ~ pred, data = test)$concordance
+
+  # reverse = TRUE: para un predictor lineal de Cox, mayor valor = mayor riesgo
+  # = evento ANTES. Sin esto, concordance() con la interfaz de fórmula asume
+  # la convención contraria (mayor valor = mejor pronóstico) y el C-index sale
+  # invertido (p. ej., 0.36 en vez de 0.64) -- parece "peor que el azar" sin serlo.
+  c_indices[i] <- concordance(Surv(time, status) ~ pred, data = test, reverse = TRUE)$concordance
 }
 
 cat("C-index medio (CV):", mean(c_indices), "\n")
 cat("Desviación estándar:", sd(c_indices), "\n")
 ```
+
+**Leyendo la salida numérica**: C-index medio en CV $\approx$ 0.64 (DE $\approx$ 0.10), muy cercano al C-index de 0.63-0.65 que vimos antes ajustando el modelo sobre toda la muestra. Esa cercanía es la buena noticia: el modelo no está discriminando bien solo porque se ajustó y evaluó sobre los mismos datos (sobreajuste), sino que mantiene una capacidad discriminativa similar en pacientes que no vio durante el ajuste.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+La pregunta que responde la validación cruzada no es "¿qué tan bueno es el modelo?" (eso ya lo dice el C-index en la muestra completa) sino **"¿es optimista la estimación del C-index por haberse calculado en los mismos datos que se usaron para ajustar el modelo?"**. Con solo 228 pacientes y 10 pliegues, cada pliegue de validación tiene ~23 pacientes — por eso la DE es relativamente alta (0.10) y algún pliegue puntual puede salir con C tan bajo como 0.53 o tan alto como 0.85 por puro azar de muestreo, sin que eso signifique que el modelo "funciona distinto" en ese subgrupo. Lo que importa para reportar en un journal es el promedio y su variabilidad, no el mejor o el peor pliegue, y declarar explícitamente que un C-index de validación muy por debajo del nominal (lo que casi pasó aquí por el error de signo) debe hacer sospechar primero un problema de codificación de la dirección del predictor antes que un fallo real del modelo.
+:::
 
 ### Calibración
 
@@ -1523,12 +1667,14 @@ plot(pred_surv, col = 1:4, lwd = 2,
      xlab = "Tiempo (días)", ylab = "Probabilidad de supervivencia",
      main = "Curvas de supervivencia predichas")
 legend("topright",
-       legend = c("50 años, Hombre, ECOG 0", 
+       legend = c("50 años, Hombre, ECOG 0",
                   "50 años, Mujer, ECOG 0",
                   "70 años, Hombre, ECOG 2",
                   "70 años, Mujer, ECOG 2"),
        col = 1:4, lwd = 2)
 ```
+
+**Conectando con `cox_fit`**: estas cuatro curvas no son un modelo nuevo — son la **misma** `cox_fit` ajustada en @sec-cox (edad, sexo, `ph.ecog`, `ph.karno`, `pat.karno`, `meal.cal`, `wt.loss`), evaluada en cuatro combinaciones concretas de covariables en lugar de en toda la muestra. La separación entre las curvas es, literalmente, la suma de los log-HR de `cox_fit` que ya leímos en la tabla de resultados: pasar de hombre a mujer multiplica el riesgo instantáneo por 0.575 (HR de `sex`), pasar de ECOG 0 a ECOG 2 lo multiplica por $2.095^2 \approx 4.39$ (dos puntos de `ph.ecog`, cada uno con HR 2.095), y 20 años más de edad lo multiplican por $1.011^{20} \approx 1.25$. Combinando los tres (perfil 4 frente a perfil 1: mujer de 70 años con ECOG 2 frente a hombre de 50 años con ECOG 0), el HR conjunto es $\approx 3.13$ — y esa es exactamente la razón por la que, en la figura, la curva del perfil 4 cae mucho más rápido que la del perfil 1, pese a que ser mujer "jugaría a su favor": el efecto adverso del estado funcional y la edad domina sobre el efecto protector del sexo.
 
 ## Probabilidades de supervivencia
 
@@ -1548,9 +1694,11 @@ summary(pred_surv, times = 365)
 summary(pred_surv, times = 730)
 ```
 
+**Leyendo la salida numérica**: a 1 año, $\hat{S}$ es 0.54 (perfil 1: 50 años, hombre, ECOG 0), 0.70 (perfil 2: 50 años, mujer, ECOG 0), 0.03 (perfil 3: 70 años, hombre, ECOG 2) y 0.14 (perfil 4: 70 años, mujer, ECOG 2). A 2 años caen a 0.20, 0.39, prácticamente 0 y 0.006 respectivamente. La brecha entre perfil 1 y perfil 3 (0.54 vs. 0.03 a 1 año) no es un matiz estadístico: para un paciente con ECOG 2 a los 70 años, el modelo predice que es muy improbable seguir vivo a los 2 años con este perfil de covariables.
+
 ::: {.callout-tip}
 ## Interpretación epidemiológica
-Esta es la pregunta que un paciente formula de otra manera en consulta: "¿qué probabilidad tengo de seguir vivo dentro de un año?". Comparar las probabilidades a 1 y 2 años entre los cuatro perfiles (edad, sexo, estado funcional) permite explicar, en términos concretos, cuánto pesa cada factor en el pronóstico individual, sin necesidad de hablar de hazard ratios.
+Esta es la pregunta que un paciente formula de otra manera en consulta: "¿qué probabilidad tengo de seguir vivo dentro de un año?". Comparar las probabilidades a 1 y 2 años entre los cuatro perfiles (edad, sexo, estado funcional) permite explicar, en términos concretos, cuánto pesa cada factor en el pronóstico individual, sin necesidad de hablar de hazard ratios. Pero hay que ser prudente con la precisión aparente de cifras como "0.03" o "0.006": son extrapolaciones del modelo ajustado sobre 227 pacientes de un único ensayo, para una combinación de covariables que puede estar escasamente representada en los datos — la incertidumbre alrededor de esas probabilidades extremas es mayor de lo que una sola cifra puntual sugiere, y en la práctica conviene acompañarlas siempre de su intervalo de confianza (columnas adicionales de `summary(pred_surv, ...)`), no reportar solo el punto central.
 :::
 
 ## Nomogramas
@@ -1589,6 +1737,19 @@ nom <- nomogram(
 )
 plot(nom)
 ```
+
+**Cómo leer el nomograma, paso a paso**: cada covariable tiene su propia regla de puntos (eje "Points" arriba); se lee el punto que corresponde al valor del paciente en cada regla, se suman los tres puntos en "Total Points", y se traza una línea vertical hacia abajo hasta los ejes `S(1 año)` y `S(2 años)` para leer la probabilidad directamente. Por ejemplo, un hombre (`sex = 1`) de 65 años con ECOG 1 obtiene 18 puntos por edad + 37 por sexo + 33 por ECOG = 88 puntos totales; interpolando en la escala de abajo (84 pts $\to$ 0.35; 94 pts $\to$ 0.30), eso corresponde a $\hat{S}(\text{1 año}) \approx 0.33$ — el mismo valor (0.332) que se obtiene calculando directamente con `predict()` + `Survival()`, porque el nomograma no es más que una regla de cálculo gráfica para la misma ecuación del modelo de Cox.
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+El valor clínico del nomograma no es estético: comprime un modelo multivariable (tres coeficientes, una basal no paramétrica) en una herramienta de papel o pantalla que un clínico puede usar en la consulta sin ejecutar código ni recordar fórmulas. Dicho esto, sigue siendo **el mismo modelo** que `cox_fit`/`cox_nom`: hereda todas sus limitaciones (riesgos proporcionales, ajuste solo por las tres covariables incluidas, validez solo dentro del rango de datos observado) y toda su incertidumbre, que el nomograma no muestra —da un número puntual, no un intervalo de confianza. Un nomograma bien construido para publicación casi siempre se acompaña de una validación externa y de una curva de calibración (como la de la sección anterior), no solo del C-index interno.
+
+**Reporte de resultados (estilo JAMA/NEJM/Lancet)**: así se redactaría el hallazgo del nomograma en la sección de Resultados de un manuscrito clínico:
+
+> *"Se construyó un nomograma pronóstico a partir del modelo de Cox multivariable (edad, sexo y estado funcional ECOG) para estimar la probabilidad individual de supervivencia a 1 y 2 años. El índice de concordancia del modelo fue de 0.65 (validación cruzada de 10 particiones: media 0.64; desviación estándar 0.10), lo que indica una discriminación moderada. A modo de ejemplo, un varón de 65 años con ECOG 1 presentó una probabilidad estimada de supervivencia del 33% a 1 año y del 7% a 2 años, frente al 70% y 39%, respectivamente, de un varón de 50 años con ECOG 0. El nomograma no fue validado en una cohorte externa, por lo que estas estimaciones deben interpretarse con cautela fuera de la población del estudio."*
+
+Nótese la estructura: (1) qué modelo y qué variables lo alimentan, (2) una medida global de rendimiento (C-index) con su validación, (3) un ejemplo numérico concreto que ancla la abstracción del nomograma a una cifra interpretable por el lector clínico, y (4) la limitación explícita de generalización — los tres elementos que un revisor de una revista de alto impacto exige antes de aceptar una herramienta de predicción individual.
+:::
 
 ```{r nomograma-tabla}
 #| tbl-cap: "Probabilidades de supervivencia predichas según edad del paciente"
@@ -1809,6 +1970,12 @@ summary(cox_bmt)
 ::: {.callout-tip}
 ## Interpretación epidemiológica
 Aunque los datos son simulados, el patrón de análisis reproduce una pregunta real en trasplante hematopoyético: ¿cambia el pronóstico según el tipo de donante (relacionado o no) una vez se ajusta por edad y enfermedad de base? Esa es la lógica que sigue un hematólogo para comparar, entre varios donantes disponibles, cuál ofrece mejores expectativas de supervivencia.
+
+**Reporte de resultados (estilo JAMA/NEJM/Lancet)**:
+
+> *"En el análisis multivariable ajustado por edad y enfermedad de base, el trasplante con donante relacionado se asoció con un menor riesgo de mortalidad en comparación con el donante no relacionado (razón de riesgos [HR], 0,61; IC 95%, 0,38-1,00; P = 0,05). No se observaron diferencias significativas en el riesgo según el tipo de enfermedad de base (leucemia mieloide aguda vs. linfoblástica aguda: HR, 1,10; IC 95%, 0,62-1,96; P = 0,74; leucemia mieloide crónica vs. linfoblástica aguda: HR, 1,63; IC 95%, 0,93-2,85; P = 0,09) ni por año adicional de edad (HR, 0,98; IC 95%, 0,96-1,01; P = 0,18)."*
+
+Nótese que el IC 95% del donante roza exactamente 1.00 (el límite superior es 0,997): es el caso típico donde el p-valor (0,05) y el intervalo son coherentes entre sí, pero un revisor exigente señalaría que la evidencia es *límite*, no concluyente — hay que describirla así ("se asoció con", no "redujo"), nunca como una certeza causal a partir de un único modelo ajustado.
 :::
 
 ## Caso 2: Cáncer de mama
@@ -1846,6 +2013,12 @@ print(test_ph_mama)
 ::: {.callout-tip}
 ## Interpretación epidemiológica
 En cáncer de mama real, el tamaño tumoral, el número de ganglios afectados y el estado de receptores de estrógeno (ER) son justamente los pilares de la estadificación pronóstica clásica. Un modelo como este, aunque aquí ajustado con datos simulados, es la base estadística de las calculadoras de riesgo que se usan en la práctica para decidir, por ejemplo, si añadir quimioterapia adyuvante a una paciente concreta.
+
+**Reporte de resultados (estilo JAMA/NEJM/Lancet)**:
+
+> *"En el modelo de Cox multivariable, ajustado por edad, tamaño tumoral, número de ganglios afectados y grado histológico, la positividad de receptores de estrógeno (ER) se asoció con una tendencia a menor riesgo de recaída o muerte, sin alcanzar significación estadística (HR, 0,70; IC 95%, 0,49-1,01; P = 0,06). No se observó asociación significativa con la edad (HR, 0,99; IC 95%, 0,98-1,01; P = 0,37), el tamaño tumoral (HR, 0,99; IC 95%, 0,87-1,13; P = 0,91), el número de ganglios (HR, 0,97; IC 95%, 0,87-1,07; P = 0,51) ni el grado histológico (grado 2 vs. 1: HR, 0,93; IC 95%, 0,61-1,40; P = 0,71; grado 3 vs. 1: HR, 0,88; IC 95%, 0,57-1,37; P = 0,57). El supuesto de riesgos proporcionales se verificó mediante residuos de Schoenfeld, sin evidencia de violación global (P = 0,88) ni para covariables individuales (todas P > 0,4)."*
+
+El punto didáctico de este caso simulado es precisamente que **ninguna** covariable alcanza significación — algo poco probable en una serie real de cáncer de mama, donde ganglios y tamaño tumoral casi siempre dominan el pronóstico. Sirve de recordatorio de que el patrón de reporte (variable → HR → IC95% → P, siempre con la unidad de cambio explícita) es independiente de si los resultados son o no significativos: un hallazgo nulo bien reportado, con su `cox.zph` verificado, es tan válido para un journal como uno positivo.
 :::
 
 # Software y recursos {#sec-recursos}
