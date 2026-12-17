@@ -1889,6 +1889,11 @@ summary(pool_fit)
 
 **Cómo leer la salida de `pool`**: al imputar `m = 5` conjuntos y combinar con las reglas de Rubin, la tabla muestra `estimate` (coeficiente promediado entre imputaciones), `std.error`, `statistic` y `p.value`. La gracia es que el error estándar ya incorpora tanto la incertidumbre *dentro* de cada imputación como la incertidumbre *entre* imputaciones; ignorar esa segunda parte (haciendo un único análisis con casos completos) suele subestimar el error y dar p-valores demasiado optimistas.
 
+::: {.callout-tip}
+## Interpretación epidemiológica
+La decisión real no es estadística sino epidemiológica: **¿por qué falta el dato?** Si `age` falta al azar dado el resto de covariables del modelo (MAR, *missing at random* — p. ej. porque pacientes con peor `ph.ecog` tienen historias clínicas menos completas, algo que sí podemos modelar con las variables observadas), la imputación múltiple es válida y preferible al análisis de casos completos. Pero si falta *por una razón ligada al propio valor faltante* (MNAR, *missing not at random* — p. ej. pacientes muy deteriorados a quienes no se les llegó a pesar ni medir antes de morir), ningún método de imputación basado solo en las variables observadas lo corrige: `mice` reproduce fielmente la asociación observada entre las variables medidas, no la que existiría con el dato ausente. Por eso, antes de imputar, conviene documentar el mecanismo de pérdida (¿missingness por azar del diseño del estudio, por severidad del paciente, por centro?) y no limitarse a ejecutar `mice` por rutina: la imputación múltiple no es un parche universal para datos faltantes, es la solución correcta *condicionada* a que el mecanismo sea MAR.
+:::
+
 ## Selección de variables
 
 ### Método backward
@@ -1931,6 +1936,11 @@ plot(lasso_fit)
 ```
 
 **Cómo leer la salida de LASSO**: la matriz de coeficientes en `s = "lambda.min"` es dispersa: las covariables con coeficiente **0** han sido "expulsadas" del modelo, y las que conservan un valor distinto de cero son las que el LASSO considera útiles para la predicción. El gráfico muestra la curva de validación cruzada (error según $\log\lambda$): `lambda.min` es el que minimiza el error y `lambda.1se` el más parsimonioso dentro de una desviación estándar (muchas veces preferible por simplicidad).
+
+::: {.callout-tip}
+## Interpretación epidemiológica
+Que el LASSO "expulse" una covariable a coeficiente cero **no significa que esa variable no tenga efecto clínico** — significa que, dada la correlación con las demás covariables del modelo y el tamaño muestral disponible, no aporta suficiente información *incremental* para justificar su penalización. Esto importa especialmente en epidemiología clínica: variables con fundamento biológico sólido (p. ej. `ph.ecog`, el estado funcional del paciente) pueden desaparecer del modelo simplemente por estar correlacionadas con otra covariable que "gana" la competencia por explicar la misma varianza, no por carecer de relevancia pronóstica. Por eso el LASSO responde bien a la pregunta **predictiva** ("¿qué combinación de variables minimiza el error de predicción fuera de muestra?") pero no sustituye al razonamiento **etiológico** sobre qué variables deberían, por conocimiento previo del dominio (*a priori*, no solo por ajuste de los datos), permanecer en un modelo explicativo. Un error común es usar el conjunto de variables seleccionadas por LASSO y después reportar sus IC95% y p-valores como si vinieran de un modelo preespecificado: la selección ya "vio" los datos, así que esos intervalos son optimistas (igual que con `step()` arriba) — para inferencia válida tras selección hace falta *post-selection inference* o, más simple, separar los datos usados para seleccionar variables de los usados para estimar e informar sus efectos.
+:::
 
 ## Reporte de resultados
 
