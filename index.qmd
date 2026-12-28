@@ -124,6 +124,17 @@ fmt_p <- function(p) {
   if (p < 0.001) return("<.001")
   sub("^0", "", sprintf("%.3f", p))
 }
+
+# Formato en español (coma decimal) para los números que se citan en el texto
+fmt_es <- function(x, d = 2) formatC(x, format = "f", digits = d, decimal.mark = ",")
+fmt_p_es <- function(p) {
+  if (p < 0.001) return("P < 0,001")
+  paste("P =", fmt_es(p, if (p < 0.01) 3 else 2))
+}
+lista_es <- function(v) {
+  if (length(v) < 2) return(paste(v, collapse = ""))
+  paste(paste(head(v, -1), collapse = ", "), "y", tail(v, 1))
+}
 ```
 
 # Conceptos fundamentales {#sec-conceptos}
@@ -1881,7 +1892,8 @@ Genera varios conjuntos de datos imputados y combina los resultados siguiendo la
 # Ejemplo de imputación múltiple con mice
 library(mice)
 
-# Crear valores faltantes artificiales
+# Crear valores faltantes artificiales (semilla fija para que el resultado sea reproducible)
+set.seed(123)
 lung_na <- lung
 lung_na$age[sample(1:nrow(lung_na), 20)] <- NA
 
@@ -1896,6 +1908,17 @@ pool_fit <- pool(fit_imp)
 summary(pool_fit)
 ```
 
+```{r imputacion-texto}
+#| include: false
+imp_tab <- summary(pool_fit, conf.int = TRUE)
+rownames(imp_tab) <- as.character(imp_tab$term)
+hr_imp <- function(v) {
+  d <- imp_tab[v, ]
+  paste0(fmt_es(exp(d$estimate)), "; IC 95%, ", fmt_es(exp(d[["2.5 %"]])), "-",
+         fmt_es(exp(d[["97.5 %"]])), "; ", fmt_p_es(d$p.value))
+}
+```
+
 **Cómo leer la salida de `pool`**: al imputar `m = 5` conjuntos y combinar con las reglas de Rubin, la tabla muestra `estimate` (coeficiente promediado entre imputaciones), `std.error`, `statistic` y `p.value`. La gracia es que el error estándar ya incorpora tanto la incertidumbre *dentro* de cada imputación como la incertidumbre *entre* imputaciones; ignorar esa segunda parte (haciendo un único análisis con casos completos) suele subestimar el error y dar p-valores demasiado optimistas.
 
 ::: {.callout-tip}
@@ -1904,9 +1927,9 @@ La decisión real no es estadística sino epidemiológica: **¿por qué falta el
 
 **Reporte de resultados (estilo JAMA/NEJM/Lancet)**:
 
-> *"Tras imputación múltiple (m = 5 conjuntos, combinados según las reglas de Rubin), en el modelo de Cox ajustado por edad, sexo y estado funcional (ph.ecog), el sexo femenino se asoció con menor riesgo de mortalidad (razón de riesgos [HR], 0,60; IC 95%, 0,40-0,89; P = 0,01) y un peor estado funcional (ph.ecog) con mayor riesgo (HR, 1,63; IC 95%, 1,23-2,16; P < 0,001). No se observó asociación con la edad (HR, 1,00; IC 95%, 0,98-1,02; P = 0,91)."*
+> *"Tras imputación múltiple (m = 5 conjuntos, combinados según las reglas de Rubin), en el modelo de Cox ajustado por edad, sexo y estado funcional (ph.ecog), el sexo femenino se asoció con menor riesgo de mortalidad (razón de riesgos [HR], `r hr_imp("sex")`) y un peor estado funcional (ph.ecog) con mayor riesgo (HR, `r hr_imp("ph.ecog")`). No se observó asociación con la edad (HR, `r hr_imp("age")`)."*
 
-Nótese que el error estándar de `ph.ecog` (0,141) y sus grados de libertad (df ≈ 112, por la fórmula de Barnard-Rubin) ya reflejan la incertidumbre adicional de haber imputado `age` cinco veces en vez de observarla directamente — por eso el IC95% es ligeramente más ancho que el que saldría de un único conjunto imputado tratado como si fuera dato real. Comparar esta tabla con la que saldría de un análisis de casos completos (eliminando a los 20 sujetos con `age` faltante) es la forma correcta de valorar cuánto cambia la conclusión por el manejo de los datos faltantes, no solo por el tamaño muestral perdido.
+Nótese que el error estándar de `ph.ecog` (`r fmt_es(imp_tab["ph.ecog", "std.error"], 3)`) y sus grados de libertad (df ≈ `r round(imp_tab["ph.ecog", "df"])`, por la fórmula de Barnard-Rubin) ya reflejan la incertidumbre adicional de haber imputado `age` cinco veces en vez de observarla directamente — por eso el IC95% es ligeramente más ancho que el que saldría de un único conjunto imputado tratado como si fuera dato real. Comparar esta tabla con la que saldría de un análisis de casos completos (eliminando a los 20 sujetos con `age` faltante) es la forma correcta de valorar cuánto cambia la conclusión por el manejo de los datos faltantes, no solo por el tamaño muestral perdido.
 :::
 
 ## Selección de variables
@@ -1940,7 +1963,8 @@ x <- model.matrix(~ age + sex + ph.ecog + ph.karno +
                     pat.karno + meal.cal + wt.loss - 1, data = lung)
 y <- Surv(lung$time, lung$status)
 
-# LASSO
+# LASSO (semilla fija: cv.glmnet() asigna al azar los pliegues de la validación cruzada)
+set.seed(123)
 lasso_fit <- cv.glmnet(x, y, family = "cox", alpha = 1)
 
 # Coeficientes
@@ -1948,6 +1972,14 @@ coef(lasso_fit, s = "lambda.min")
 
 # Gráfico
 plot(lasso_fit)
+```
+
+```{r lasso-texto}
+#| include: false
+lasso_coef <- as.matrix(coef(lasso_fit, s = "lambda.min"))[, 1]
+lasso_fuera <- names(lasso_coef)[lasso_coef == 0]
+lasso_dentro <- names(lasso_coef)[lasso_coef != 0]
+lasso_txt <- lista_es(paste0(lasso_dentro, " (", fmt_es(exp(lasso_coef[lasso_dentro]), 3), ")"))
 ```
 
 **Cómo leer la salida de LASSO**: la matriz de coeficientes en `s = "lambda.min"` es dispersa: las covariables con coeficiente **0** han sido "expulsadas" del modelo, y las que conservan un valor distinto de cero son las que el LASSO considera útiles para la predicción. El gráfico muestra la curva de validación cruzada (error según $\log\lambda$): `lambda.min` es el que minimiza el error y `lambda.1se` el más parsimonioso dentro de una desviación estándar (muchas veces preferible por simplicidad).
@@ -1958,7 +1990,9 @@ Que el LASSO "expulse" una covariable a coeficiente cero **no significa que esa 
 
 **Reporte de resultados (estilo JAMA/NEJM/Lancet)**:
 
-> *"En el modelo de regularización LASSO (penalización seleccionada por validación cruzada, `lambda.min`), `meal.cal` fue la única covariable completamente eliminada del modelo (coeficiente encogido a cero), mientras que sexo (coeficiente encogido, HR aproximado 0,60), estado funcional ph.ecog (HR aproximado 1,68) y, en menor medida, estado funcional de Karnofsky, estado funcional referido por el paciente y pérdida de peso conservaron coeficientes distintos de cero tras la penalización."*
+> *"En el modelo de Cox con regularización LASSO (penalización seleccionada por validación cruzada, `lambda.min`), conservaron un coeficiente distinto de cero las siguientes covariables (HR aproximado por unidad): `r lasso_txt`. Covariables eliminadas del modelo (coeficiente encogido a cero): `r if (length(lasso_fuera)) lista_es(lasso_fuera) else "ninguna"`."*
+
+La selección depende también del reparto aleatorio de los pliegues de la validación cruzada: con otra semilla, las covariables de efecto débil pueden entrar o salir del modelo. Por eso el código fija `set.seed()`, y por eso conviene repetir el proceso con varias semillas y comprobar qué covariables se seleccionan de forma estable antes de sacar conclusiones.
 
 Nótese la palabra "aproximado": a diferencia del HR de un Cox estándar o del pooled HR de la imputación múltiple arriba, estos coeficientes **no tienen error estándar, IC95% ni p-valor válidos** que se puedan reportar junto a ellos sin más — son estimaciones sesgadas hacia cero *a propósito* (ese es el mecanismo de la regularización) y su varianza de muestreo no se resuelve con la fórmula habitual de Cox. Si el objetivo es reportar magnitudes de asociación con incertidumbre (una tabla para un artículo, no solo una lista de variables "ganadoras"), el flujo correcto es usar LASSO para seleccionar y después reajustar un Cox ordinario sin penalización sobre las variables seleccionadas (idealmente en datos distintos a los usados para seleccionar), y reportar **esos** HR con su IC95% y p-valor.
 :::
@@ -2803,7 +2837,8 @@ print(kable(pred_table,
 # Ejemplo de imputación múltiple con mice
 library(mice)
 
-# Crear valores faltantes artificiales
+# Crear valores faltantes artificiales (semilla fija para que el resultado sea reproducible)
+set.seed(123)
 lung_na <- lung
 lung_na$age[sample(1:nrow(lung_na), 20)] <- NA
 
@@ -2835,7 +2870,8 @@ x <- model.matrix(~ age + sex + ph.ecog + ph.karno +
                     pat.karno + meal.cal + wt.loss - 1, data = lung)
 y <- Surv(lung$time, lung$status)
 
-# LASSO
+# LASSO (semilla fija: cv.glmnet() asigna al azar los pliegues de la validación cruzada)
+set.seed(123)
 lasso_fit <- cv.glmnet(x, y, family = "cox", alpha = 1)
 
 # Coeficientes
