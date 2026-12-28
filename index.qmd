@@ -228,6 +228,8 @@ H(t) &= \int_0^t h(u)\,du=-\log S(t)
 
 El siguiente ejemplo ilustra las cuatro funciones para una distribución **Weibull** con forma $\gamma = 2$ (riesgo creciente) y escala $\lambda = 0.4$. Observa cómo se relacionan: $S(t)$ desciende de 1 a 0; $f(t)$ muestra un pico (el momento de mayor "densidad" de eventos); $h(t)$ crece linealmente (típico de un proceso de envejecimiento); y $H(t)$ acumula ese riesgo de forma creciente.
 
+Para ver cómo cambian $h(t)$, $H(t)$ y $S(t)$ al modificar los parámetros, puedes usar la aplicación interactiva [Parametric Survival Distributions](https://watzile.shinyapps.io/Pardist/), descrita en la @sec-parametricos.
+
 ```{r}
 #| label: fig-funciones-relaciones
 #| fig-cap: "Las cuatro funciones del análisis de supervivencia para una Weibull con forma γ = 2 (riesgo creciente) y escala λ = 0.4"
@@ -656,6 +658,13 @@ Este es el contraste esencial con el modelo de Cox: allí $\exp(\beta_k)$ es una
 ::: {.callout-tip}
 ## Interpretación epidemiológica
 En Cox, $\exp(\beta)$ responde a "¿cuánto cambia el riesgo instantáneo de que ocurra el evento?"; en un modelo AFT, $\exp(\beta)$ responde a una pregunta distinta y, para un paciente, a menudo más intuitiva: "¿cuánto cambia el tiempo que tarda en ocurrir el evento?". Esta razón de tiempos (*time ratio*, TR) se lee igual que un HR pero sobre la escala temporal: un TR de 2 significa que ese grupo tarda, en promedio, el doble de tiempo en llegar al evento (el factor "estira" la supervivencia); un TR de 0.5 significa que lo alcanza en la mitad de tiempo. Decirle a un paciente "este tratamiento duplica el tiempo libre de recaída" suele aterrizar mejor en consulta que "reduce el hazard instantáneo a la mitad", aunque ambas lecturas puedan ser compatibles bajo el mismo modelo.
+:::
+
+::: {.callout-note}
+## Aplicación interactiva: distribuciones paramétricas
+La aplicación Shiny [Parametric Survival Distributions](https://watzile.shinyapps.io/Pardist/) (en inglés) permite explorar las distribuciones de esta sección (exponencial, Weibull, log-normal y log-logística), además de otras más flexibles: Gompertz, Weibull exponenciada y gamma generalizada. En la pestaña *Application*, al mover los controles de los parámetros se actualizan las gráficas del riesgo $h(t)$, el riesgo acumulado $H(t)$ y la supervivencia $S(t)$. Prueba, por ejemplo, a variar la forma $\gamma$ de la Weibull por debajo y por encima de 1 para ver cómo el riesgo pasa de decreciente a creciente. Los valores de los parámetros no siempre son trasladables directamente a las fórmulas de este tutorial, porque la parametrización puede ser distinta.
+
+Enlace: <https://watzile.shinyapps.io/Pardist/>
 :::
 
 ## Distribución exponencial
@@ -2127,6 +2136,10 @@ El punto didáctico de este caso simulado es precisamente que **ninguna** covari
 - Kleinbaum & Klein (2012). *Survival Analysis: A Self-Learning Text*
 - Therneau & Grambsch (2000). *Modeling Survival Data*
 - Klein & Moeschberger (2003). *Survival Analysis: Techniques for Censored and Truncated Data*
+
+### Aplicaciones interactivas
+
+- [Parametric Survival Distributions](https://watzile.shinyapps.io/Pardist/): aplicación Shiny para explorar las funciones de riesgo, riesgo acumulado y supervivencia de distribuciones paramétricas
 
 ### Cursos online
 
